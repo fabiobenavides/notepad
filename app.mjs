@@ -1,0 +1,168 @@
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare} from './model.mjs';
+import {canShareText,copyText,shareText,shareFile} from './sharing.mjs';
+const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
+const text=(s,value)=>{$(s).textContent=value};
+const requested=new URL(location.href).searchParams.get('lang');
+let data,loadError=false,dirty=false,editorId=null,toastTimer,filter={query:'',color:'all',archive:false,sort:'updated'};
+try{data=read(localStorage)}catch{data=blank();loadError=true}
+if(!loadError&&['es','en'].includes(requested)&&requested!==data.language){try{data=write(localStorage,{...data,language:requested})}catch{}}
+const tx=(es,en)=>data.language==='en'?en:es;
+const colorNames=()=>({paper:tx('Blanco','White'),sun:tx('Amarillo','Yellow'),rose:tx('Rosado','Pink'),mint:tx('Verde','Green'),sky:tx('Azul','Blue'),lavender:tx('Lavanda','Lavender'),sand:tx('Arena','Sand')});
+function toast(message){clearTimeout(toastTimer);text('#toast',message);toastTimer=setTimeout(()=>text('#toast',''),4500)}
+function storageMessage(err){return err?.message==='tooLarge'?tx('El espacio de datos es demasiado grande. Exportá un respaldo y liberá espacio.','The data is too large. Export a backup and free up space.'):tx('No se pudieron guardar los cambios. Tu copia anterior sigue intacta.','Could not save changes. Your previous copy is intact.')}
+function currentStorage(){if(loadError)return false;try{return JSON.stringify(read(localStorage))===JSON.stringify(data)}catch{return false}}
+function persist(next){if(!currentStorage()){loadError=true;toast(tx('No se puede escribir sobre datos que no se pudieron leer.','Cannot write over unreadable data.'));return false}try{data=write(localStorage,next);return true}catch(err){toast(storageMessage(err));return false}}
+function btn(label,handler,cls=''){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=handler;return b}
+function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n}
+const noteName=n=>n.title.trim()||n.body.trim().split(/\r?\n/)[0].slice(0,80)||tx('Sin título','Untitled');
+const fmt=date=>new Intl.DateTimeFormat(data.language==='en'?'en-US':'es-CR',{dateStyle:'medium',timeStyle:'short'}).format(date);
+function colorButton(color,selected,onClick){const b=btn(color==='all'?tx('Todos','All'):'',onClick,'color-button '+(color==='all'?'all':'color-'+color));const label=color==='all'?tx('Todos los colores','All colors'):colorNames()[color];b.setAttribute('aria-label',label);b.title=label;b.setAttribute('aria-pressed',String(color===selected));return b}
+function selectOptions(el,values,current){el.replaceChildren(...Object.entries(values).map(([v,title])=>{const o=node('option','',title);o.value=v;o.selected=v===current;return o}))}
+function locale(){
+ document.documentElement.lang=data.language;$('#lang-es').setAttribute('aria-pressed',String(data.language==='es'));$('#lang-en').setAttribute('aria-pressed',String(data.language==='en'));
+ text('#eyebrow',tx('TU ESPACIO PERSONAL','YOUR PERSONAL SPACE'));text('#heading',tx('Escribí. Guardá. Listo.','Write. Save. Done.'));
+ text('#intro',tx('Capturá lo importante, a tu ritmo. Sin cuentas, anuncios ni distracciones.','Capture what matters, at your pace. No accounts, ads or distractions.'));
+ text('#new-note',tx('+ Nueva nota','+ New note'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));
+ text('#color-label',tx('Colores','Colors'));text('#import-note',tx('Importar notas','Import notes'));text('#backups',tx('Respaldo completo','Full backup'));
+ text('#search-label',tx('Buscar notas','Search notes'));$('#search').placeholder=tx('Título o contenido…','Title or content…');text('#sort-label',tx('Ordenar','Sort'));
+ selectOptions($('#sort'),{updated:tx('Última edición','Last edited'),created:tx('Más recientes','Newest'),title:tx('Título A–Z','Title A–Z')},filter.sort);
+ text('#privacy',tx('Los datos se guardan en este dispositivo. El navegador y el APK tienen espacios separados. Exportá respaldos antes de cambiar de dispositivo o desinstalar. Los archivos compartidos no están cifrados.','Data stays on this device. Browser and APK storage are separate. Export backups before switching devices or uninstalling. Shared files are unencrypted.'));
+ $('#storage-warning').hidden=!loadError;
+ if(loadError)text('#storage-warning',tx('No se pudieron leer las notas guardadas. No se sobrescribirán.','Saved notes could not be read. They will not be overwritten.'));
+ for(const k of ['new-note','import-note','backups','lang-es','lang-en'])$('#'+k).disabled=loadError;
+}
+function render(){
+ locale();text('#active-count',String(data.notes.filter(x=>!x.archived).length));text('#archive-count',String(data.notes.filter(x=>x.archived).length));
+ $('#active-notes').setAttribute('aria-pressed',String(!filter.archive));$('#archive-notes').setAttribute('aria-pressed',String(filter.archive));
+ $('#colors').replaceChildren(...['all',...COLORS].map(c=>colorButton(c,filter.color,()=>{filter.color=c;render()})));
+ text('#view-toggle',data.view==='grid'?tx('☰ Lista','☰ List'):tx('▦ Cuadrícula','▦ Grid'));
+ text('#list-title',filter.archive?tx('Archivadas','Archived'):tx('Mis notas','My notes'));
+ const notes=visibleNotes(data,filter);text('#result-count',notes.length+' '+tx('notas','notes'));
+ const host=$('#notes');host.className='notes '+data.view;host.replaceChildren();
+ for(const n of notes){
+  const b=btn('',()=>openEditor(n.id),'note-card color-'+n.color);b.append(node('h3','',noteName(n)));
+  b.append(node('p','body-preview',n.body||tx('Nota vacía','Empty note')));
+  const meta=node('div','meta');meta.append(node('span','',fmt(n.updatedAt)));if(n.pinned)meta.append(node('span','pin',tx('📌 Fijada','📌 Pinned')));b.append(meta);host.append(b);
+ }
+ const empty=$('#empty');empty.hidden=!!notes.length;
+ if(!notes.length){
+  empty.replaceChildren(node('h3','',filter.query||filter.color!=='all'?tx('No se encontraron notas','No matching notes'):filter.archive?tx('No hay notas archivadas','No archived notes'):tx('Tu primera idea empieza aquí','Your first idea starts here')));
+  empty.append(node('p','',filter.archive?tx('Archivá notas para mantener tu espacio ordenado.','Archive notes to keep your space tidy.'):tx('Escribí una nota, o traé las que ya tenés.','Write a note, or import your existing ones.')));
+  if(!filter.archive&&!filter.query&&filter.color==='all'&&!loadError)empty.append(btn(tx('+ Crear nota','+ Create note'),createNote,'primary'));
+ }
+}
+function clearDialog(){content.replaceChildren();editorId=null;dirty=false}
+function showDialog(title){clearDialog();content.append(node('h2','',title));content.firstChild.id='dialog-title';dlg.showModal()}
+function closeDialog(){if(dirty){toast(tx('Guardá los cambios pendientes o copialos antes de cerrar.','Save or copy unsaved changes before closing.'));return}dlg.close()}
+dlg.addEventListener('cancel',ev=>{if(dirty){ev.preventDefault();toast(tx('Hay cambios sin guardar.','There are unsaved changes.'))}});
+dlg.addEventListener('close',()=>{clearDialog();render()});
+function field(label,type='text',value=''){const wrap=node('label','',label),input=type==='textarea'?node('textarea'):node('input');if(type!=='textarea')input.type=type;input.value=value;wrap.append(input);return [wrap,input]}
+function statusEl(){const s=node('p','status','');s.setAttribute('role','status');s.setAttribute('aria-live','polite');return s}
+function createNote(){const n=newNote({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
+function openEditor(id){
+ const n=data.notes.find(x=>x.id===id);if(!n)return;
+ showDialog(tx('Editar nota','Edit note'));editorId=id;
+ const [titleLabel,title]=field(tx('Título (opcional)','Title (optional)'),'text',n.title);title.id='edit-title';title.className='editor-title';title.maxLength=MAX_TITLE;
+ const [bodyLabel,body]=field(tx('Contenido','Content'),'textarea',n.body);body.id='edit-body';body.className='editor-body';body.maxLength=MAX_TEXT;body.placeholder=tx('Escribí aquí…','Write here…');
+ const status=statusEl();status.textContent=tx('Guardada en este dispositivo','Saved on this device');
+ const colors=node('div','editor-colors');colors.setAttribute('aria-label',tx('Color de nota','Note color'));
+ const actions=node('div','actions separator'),bottom=node('div','actions');
+ const pin=btn('',()=>applyMeta({pinned:!current().pinned}),'toggle');
+ const archive=btn('',()=>{if(applyMeta({archived:!current().archived}))closeDialog()});
+ const save=btn(tx('Guardar y cerrar','Save and close'),()=>{if(saveText())closeDialog()},'primary');
+ const share=btn(tx('Compartir / exportar','Share / export'),()=>{if(saveText()){const snapshot=current();dlg.close();dlg.addEventListener('close',()=>openShare(snapshot),{once:true})}});
+ const del=btn(tx('Eliminar nota','Delete note'),()=>{if(!confirm(tx('¿Eliminar esta nota definitivamente? Esta acción no se puede deshacer.','Permanently delete this note? This cannot be undone.')))return;if(persist({...data,notes:data.notes.filter(x=>x.id!==id)})){dirty=false;closeDialog()}},'danger');
+ function current(){return data.notes.find(x=>x.id===id)}
+ function redrawMeta(){const item=current();if(!item)return;colors.replaceChildren(...COLORS.map(c=>colorButton(c,item.color,()=>applyMeta({color:c}))));pin.textContent=item.pinned?tx('Desfijar','Unpin'):tx('📌 Fijar','📌 Pin');pin.setAttribute('aria-pressed',String(item.pinned));archive.textContent=item.archived?tx('Desarchivar','Unarchive'):tx('Archivar','Archive')}
+ function saveText(){
+  const item=current();if(!item)return false;
+  if(item.title===title.value&&item.body===body.value){dirty=false;status.className='status';status.textContent=tx('Guardada en este dispositivo','Saved on this device');return true}
+  const ok=persist(changeNote(data,id,{title:title.value,body:body.value}));
+  dirty=!ok;status.className='status'+(ok?'':' error');status.textContent=ok?tx('Guardada en este dispositivo','Saved on this device'):tx('Sin guardar. Conservá el texto o volvé a intentar.','Unsaved. Keep the text or retry.');
+  return ok;
+ }
+ function applyMeta(changes){if(!saveText())return false;const ok=persist(changeNote(data,id,changes));if(ok)redrawMeta();return ok}
+ title.addEventListener('input',saveText);body.addEventListener('input',saveText);
+ body.addEventListener('blur',()=>{if(dirty)saveText()});
+ actions.append(pin,archive,share);bottom.append(del,save,btn(tx('Cerrar','Close'),closeDialog));
+ content.append(titleLabel,bodyLabel,colors,status,actions,bottom);redrawMeta();
+}
+function fileName(prefix,ext){return prefix+'-'+new Date().toISOString().slice(0,10)+'-'+crypto.randomUUID()+'.'+ext}
+async function sendFile(button,raw,prefix,ext,mime,title,status){
+ button.disabled=true;
+ try{await shareFile(raw,fileName(prefix,ext),mime,title);status.textContent=tx('Archivo preparado.','File prepared.')}
+ catch{status.textContent=tx('No se pudo exportar o compartir el archivo.','Could not export or share the file.')}
+ finally{button.disabled=false}
+}
+function openShare(note){
+ showDialog(tx('Compartir nota','Share note'));
+ content.append(node('p','',tx('Revisá el texto antes de compartir. El archivo JSON conserva color, contenido y fecha.','Review the text before sharing. JSON preserves color, content and dates.')));
+ const [label,preview]=field(tx('Vista previa de texto','Text preview'),'textarea',textShare(note));preview.readOnly=true;preview.rows=7;
+ const status=statusEl(),actions=node('div','actions');
+ actions.append(btn(tx('Copiar texto','Copy text'),async()=>{status.textContent=await copyText(preview.value,preview)?tx('Texto copiado.','Text copied.'):tx('Seleccioná el texto y elegí Copiar.','Select the text and choose Copy.')},'primary'));
+ if(canShareText())actions.append(btn(tx('Compartir texto','Share text'),async ev=>{try{await shareText(preview.value,noteName(note))}catch{status.textContent=tx('No se pudo compartir; podés copiar el texto.','Sharing failed; you can copy the text.')}}));
+ const txt=btn(tx('Exportar TXT','Export TXT'),()=>sendFile(txt,preview.value,'notepad-note','txt','text/plain',noteName(note),status));
+ const json=btn(tx('Exportar JSON','Export JSON'),()=>{try{sendFile(json,noteExport(note),'notepad-note','json','application/json',noteName(note),status)}catch{status.textContent=tx('Archivo demasiado grande.','File too large.')}});
+ actions.append(txt,json,btn(tx('Cerrar','Close'),closeDialog));content.append(label,status,actions);
+}
+function backupDialog(){
+ showDialog(tx('Respaldo completo','Full backup'));
+ content.append(node('p','',tx('Guardá todas tus notas, colores, fechas y preferencias en un JSON sin cifrar. Restaurar reemplaza todos los datos: guardá una copia de los actuales antes.','Save all notes, colors, dates and preferences in unencrypted JSON. Restoring replaces all data; export your current notes first.')));
+ const status=statusEl(),actions=node('div','actions'),exp=btn(tx('Exportar respaldo JSON','Export JSON backup'),()=>{try{sendFile(exp,fullExport(data),'notepad-backup','json','application/json',tx('Respaldo de Notepad','Notepad backup'),status)}catch{status.textContent=tx('Archivo demasiado grande.','File too large.')}},'primary');
+ const [label,input]=field(tx('Restaurar respaldo JSON','Restore JSON backup'),'file');input.accept='.json,application/json';
+ let request=0;
+ input.onchange=async()=>{
+  const file=input.files[0];input.value='';if(!file)return;const current=++request;
+  try{if(file.size>MAX_BYTES)throw Error('tooLarge');const backup=parseExport(await file.text());if(!status.isConnected||!dlg.open||request!==current)return;
+   if(backup.app!=='fabesa-notepad')throw Error('invalid');
+   if(!confirm(tx('¿Reemplazar TODAS las notas y preferencias con este respaldo ('+backup.data.notes.length+' notas)?','Replace ALL notes and preferences with this backup ('+backup.data.notes.length+' notes)?'))){status.textContent=tx('Restauración cancelada.','Restore cancelled.');return}
+   if(!currentStorage())throw Error('storage');data=restore(localStorage,backup,true);const url=new URL(location.href);url.searchParams.set('lang',data.language);history.replaceState(null,'',url);filter={query:'',color:'all',archive:false,sort:'updated'};$('#search').value='';closeDialog();toast(tx('Respaldo restaurado.','Backup restored.'))
+  }catch(err){if(status.isConnected&&request===current)status.textContent=err.message==='storage'?storageMessage(err):tx('Respaldo inválido o incompatible. No se cambió ningún dato.','Invalid or incompatible backup. No data changed.')}
+ };
+ actions.append(exp,btn(tx('Cerrar','Close'),closeDialog));content.append(label,status,actions);
+}
+function importDialog(){
+ showDialog(tx('Importar notas','Import notes'));
+ content.append(node('p','',tx('Desde ColorNote: abrí una nota, elegí Enviar y copiá su texto o guardalo como archivo de texto. Podés seleccionar varios archivos UTF-8 a la vez. También se acepta JSON individual de Notepad; no respaldos propietarios de ColorNote.','From ColorNote: open a note, choose Send, and copy the text or save it as a text file. Select several UTF-8 files at once. Individual Notepad JSON is supported; proprietary ColorNote backups are not.')));
+ const [titleLabel,title]=field(tx('Título (opcional, para texto pegado)','Title (optional, for pasted text)'),'text');title.maxLength=MAX_TITLE;
+ const [bodyLabel,body]=field(tx('Pegar texto de una nota','Paste note text'),'textarea');body.rows=5;body.maxLength=MAX_TEXT;
+ const [fileLabel,input]=field(tx('O elegir archivos de texto / JSON individual','Or choose text files / individual JSON'),'file');input.multiple=true;
+ const preview=node('div','stack'),status=statusEl(),actions=node('div','actions');let selected=[],request=0;
+ const resetFiles=()=>{selected=[];preview.replaceChildren();request++;input.value=''};
+ body.oninput=()=>{if(selected.length||input.files.length)resetFiles();status.textContent=''};
+ input.onchange=async()=>{
+  const files=[...input.files];if(!files.length)return;const rev=++request;selected=[];preview.replaceChildren();status.textContent=tx('Leyendo archivos…','Reading files…');
+  try{
+   if(files.length>MAX_NOTES||files.reduce((sum,f)=>sum+f.size,0)>MAX_BYTES)throw Error('tooLarge');
+   const records=[];
+   for(const file of files){
+    const raw=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    if(file.name.toLowerCase().endsWith('.json')){const v=parseExport(raw);if(v.app!=='fabesa-notepad-note')throw Error('invalid');records.push(v.note)}
+    else {if(/\.(?:html?|bin|dat|db|backup)$/i.test(file.name))throw Error('invalidText');records.push(textToNote(raw,file.name))}
+   }
+   if(rev!==request||!status.isConnected||!dlg.open)return;
+   body.value='';title.value='';selected=records;preview.replaceChildren();
+   for(const record of records.slice(0,20)){const row=node('article','separator');row.append(node('h3','',noteName(record)),node('p','import-preview',record.body.slice(0,500)));preview.append(row)}
+   status.textContent=tx('Listas para importar: ','Ready to import: ')+records.length;
+  }catch{if(rev===request&&status.isConnected){input.value='';status.textContent=tx('Archivo incompatible, demasiado grande o no es texto UTF-8. Elegí TXT o un JSON individual de Notepad.','Unsupported file, too large or not UTF-8 text. Choose TXT or a single Notepad JSON.')}} 
+ };
+ const imp=btn(tx('Importar como copias','Import as copies'),()=>{
+  try{
+   if(!selected.length&&input.files.length){status.textContent=tx('Esperá a que se lean los archivos.','Wait for the files to finish reading.');return}
+   const notes=selected.length?selected:[{...textToNote(body.value),title:title.value.trim()}];
+   if(!confirm(tx('¿Agregar '+notes.length+' nota(s) sin reemplazar otras?','Add '+notes.length+' note(s) without replacing existing notes?')))return;
+   if(!currentStorage())throw Error('storage');data=appendNotes(localStorage,data,notes,true);filter.archive=false;filter.query='';filter.color='all';$('#search').value='';closeDialog();toast(tx('Notas importadas como copias.','Notes imported as copies.'))
+  }catch(err){status.textContent=err.message==='storage'?storageMessage(err):tx('No se pudieron importar las notas. Revisá el contenido o el tamaño; no se cambió ningún dato.','Could not import notes. Check content or size; no data changed.')}
+ },'primary');
+ actions.append(imp,btn(tx('Cerrar','Close'),closeDialog));content.append(titleLabel,bodyLabel,fileLabel,preview,status,actions);
+}
+$('#new-note').onclick=createNote;
+$('#import-note').onclick=importDialog;$('#backups').onclick=backupDialog;
+$('#active-notes').onclick=()=>{filter.archive=false;render()};$('#archive-notes').onclick=()=>{filter.archive=true;render()};
+$('#search').oninput=ev=>{filter.query=ev.target.value;render()};$('#sort').onchange=ev=>{filter.sort=ev.target.value;render()};
+$('#view-toggle').onclick=()=>{if(persist({...data,view:data.view==='grid'?'list':'grid'}))render()};
+for(const lang of ['es','en'])$('#lang-'+lang).onclick=()=>{if(persist({...data,language:lang})){const url=new URL(location.href);url.searchParams.set('lang',lang);history.replaceState(null,'',url);render()}};
+window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast(tx('Los datos cambiaron en otra pestaña. Cerrá esta pestaña antes de seguir editando.','Data changed in another tab. Close this tab before editing further.'));loadError=true;return}try{data=read(localStorage);render()}catch{loadError=true;render()}});
+window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
+render();
+if('serviceWorker' in navigator&&!globalThis.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
