@@ -1,3 +1,103 @@
 # Notepad · Fabesa
 
-Local-first, bilingual text notes for web and Android. Initial project repository.
+[English](#english) | [Español](#español)
+
+## English
+
+A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla JavaScript; Android is packaged with Capacitor. No ads, accounts, backend, AI API, or token costs. The APK runs entirely offline; the web app can also work offline after the service worker has cached the first successful visit.
+
+### Features
+
+- Create, edit and automatically save plain-text notes with an optional title.
+- Color-coded notes, search by title or content, pin important notes, sort by title/creation/edit date, choose list or grid, archive/unarchive and explicitly delete.
+- Share a note as plain text (copy/paste, device share sheet when available), TXT or app-specific individual JSON.
+- Import individual Notepad JSON, preserving color, text, dates and status in a fresh independent copy. Import pasted text or several UTF-8 text files at once.
+- Full versioned JSON backup includes notes and preferences; restoring replaces all local data only after explicit confirmation. Single-note imports append instead of replacing.
+- Spanish and English interface. The content you write is never translated.
+
+### Move notes from ColorNote
+
+1. In ColorNote, open the note and choose **Send** (share as plain text), then copy the text or save it to a UTF-8 text file using a compatible text editor/file app. Some shared text files have no extension.
+2. In Notepad, choose **Import notes**. Paste the content and optionally enter the title, or select one or several UTF-8 files.
+3. Review the import and confirm **Import as copies**. Your existing notes remain untouched.
+
+This is a text migration, not a native importer of ColorNote's proprietary/encrypted backups or formatted attachment files. Color, dates, alarms, passwords and formatting from ColorNote cannot be recovered from plain text. The original text is kept as written; checklist content is imported as text, not interactive tasks. See [ColorNote's sharing guide](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No automatic access to ColorNote's storage or account.
+
+### Data and privacy
+
+Notes are saved in localStorage on the current browser or Android WebView. These environments have separate storage. There is no sync, encryption at rest or password lock in this initial version. Exported files are unencrypted; do not store passwords or secrets, and share only with trusted recipients. Back up regularly, especially before uninstalling, clearing browser data or switching devices. The app does not make external requests for note content. Import files are validated before a single persistence operation; the limit is 5 MiB per import/export and 200,000 characters per note body. Storage quota can vary by device. A corrupt or incompatible import never replaces the current data.
+
+### Run web locally
+
+From the repository root, with Python 3:
+```sh
+python -m http.server 8080
+```
+Open http://localhost:8080/. For automated checks (Node.js 24 recommended):
+```sh
+node check.mjs
+```
+
+For free GitHub Pages, enable **Settings → Pages → Deploy from a branch → main → / (root)**. After deployment, the expected URL is https://fabiobenavides.github.io/notepad/. Install through your browser's install/add-to-home-screen menu. GitHub Pages must be enabled first.
+
+### Generate the Android APK
+
+**Option 1 — GitHub Actions.** Open the repository → Actions → Android APK → Run workflow → select main. The workflow also builds on PRs and pushes to main. Download the `notepad-android-debug` ZIP under the successful run's Artifacts and extract `app-debug.apk`.
+
+**Option 2 — local Windows/macOS/Linux.** Install Node.js 24, JDK 21, Android Studio/SDK and the required Android platform. Set JAVA_HOME and ANDROID_HOME.
+```sh
+cd android-build
+npm ci
+npm run android:build
+```
+The APK is `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. The application ID is `dev.fabesa.notepad`. Only allowlisted static runtime files are bundled; no remote server URL is used. A debug APK is not a Play Store release. Keep the same signing key if you want in-place updates. GitHub-hosted debug builds may use different keys; if Android reports a signing conflict, export and verify a full backup **outside the app** before uninstalling.
+
+## Español
+
+Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro, empaquetado para Android con Capacitor. Sin publicidad, cuenta, backend, API de IA ni consumo de tokens. El APK funciona sin conexión; la web también puede hacerlo después de que el service worker almacene la primera visita exitosa.
+
+### Funciones
+
+- Crear, editar y guardar automáticamente notas de texto con título opcional.
+- Colores, búsqueda por título o contenido, fijar notas importantes, ordenar por título/creación/edición, vista de lista o cuadrícula, archivar/desarchivar y eliminar con confirmación.
+- Compartir una nota como texto (copiar/pegar, menú de compartir cuando esté disponible), TXT o JSON individual.
+- Importar JSON individual de Notepad, conservando color, texto, fechas y estado como copia independiente. Importar texto pegado o varios archivos UTF-8 a la vez.
+- Respaldo completo JSON versionado con notas y preferencias; la restauración reemplaza todos los datos solo tras confirmación. La importación individual agrega copias.
+- Interfaz en español e inglés. El contenido que escribís no se traduce.
+
+### Migrar notas desde ColorNote
+
+1. En ColorNote, abrí la nota y elegí **Enviar** (compartir como texto). Copiá el texto o guardalo en un archivo de texto UTF-8 con un editor o administrador de archivos compatible. Algunos archivos compartidos no tienen extensión.
+2. En Notepad, elegí **Importar notas**. Pegá el contenido y un título opcional o seleccioná uno o varios archivos UTF-8.
+3. Revisá y confirmá **Importar como copias**. Las notas existentes no se reemplazan.
+
+Es una migración de texto, no un importador de respaldos propietarios/cifrados ni de adjuntos con formato de ColorNote. Sus colores, fechas, alarmas, contraseñas y formato no se recuperan del texto plano. El texto original se conserva; las listas se importan como texto, no como tareas interactivas. Ver [guía de ColorNote](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No accede automáticamente a la cuenta ni almacenamiento de ColorNote.
+
+### Datos y privacidad
+
+Las notas se guardan en localStorage del navegador o WebView de Android; los dos almacenamientos son distintos. Esta versión no tiene sincronización, cifrado en reposo ni bloqueo por contraseña. Los archivos no están cifrados: no guardés contraseñas o secretos y compartí solo con personas de confianza. Hacé respaldos antes de desinstalar, borrar los datos del navegador o cambiar de dispositivo. No se envía contenido de notas a servidores. Los archivos se validan antes de guardar; límite de 5 MiB por importación/exportación y 200.000 caracteres por cuerpo de nota. La cuota local depende del dispositivo. Un archivo inválido o incompatible no reemplaza los datos.
+
+### Ejecutar la web localmente
+
+Desde la raíz del repositorio, con Python 3:
+```sh
+python -m http.server 8080
+```
+Abrí http://localhost:8080/. Para las pruebas (Node.js 24 recomendado):
+```sh
+node check.mjs
+```
+
+Para desplegar gratis en GitHub Pages: **Settings → Pages → Deploy from a branch → main → / (root)**. Después del despliegue, la URL esperada es https://fabiobenavides.github.io/notepad/. Podés instalar desde el menú del navegador. Primero hay que habilitar Pages.
+
+### Generar APK Android
+
+**Opción 1 — GitHub Actions.** Repositorio → Actions → Android APK → Run workflow → seleccioná main. También se compila en PR y push a main. Descargá el ZIP `notepad-android-debug` en Artifacts de la ejecución exitosa y extraé `app-debug.apk`.
+
+**Opción 2 — local en Windows/macOS/Linux.** Instalá Node.js 24, JDK 21, Android Studio/SDK y la plataforma requerida. Configurá JAVA_HOME y ANDROID_HOME.
+```sh
+cd android-build
+npm ci
+npm run android:build
+```
+El APK aparece en `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. Identificador `dev.fabesa.notepad`. Solo se empaquetan los archivos estáticos permitidos, sin URL remota. El APK debug no es una versión de Play Store. Conservá la misma clave de firma para actualizar sin desinstalar. Las compilaciones debug de GitHub pueden usar claves distintas; si Android detecta un conflicto de firma, exportá y verificá un respaldo **fuera de la aplicación** antes de desinstalar.
