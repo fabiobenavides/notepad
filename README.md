@@ -43,7 +43,7 @@ For free GitHub Pages, enable **Settings → Pages → Deploy from a branch → 
 
 ### Generate the Android APK
 
-**Option 1 — GitHub Actions.** Open the repository → Actions → Android APK → Run workflow → select main. The workflow also builds on PRs and pushes to main. Download the `notepad-android-debug` ZIP under the successful run's Artifacts and extract `app-debug.apk`.
+**Option 1 — GitHub Actions (recommended for normal use and updates).** First follow the [one-time Android release signing setup](docs/android-release-signing.md#english). Open Actions → **Android release APK** → Run workflow → main. Download the `notepad-android-release-v1.0.N` ZIP and extract the signed APK. The same permanent certificate and increasing release version code allow future APK updates without uninstalling. The first transition from a differently signed debug APK still needs a verified backup and one-time reinstall. **Android APK** is the separate debug/PR workflow; its builds are for testing, not this update series.
 
 **Option 2 — local Windows/macOS/Linux.** Install Node.js 24, JDK 21, Android Studio/SDK and the required Android platform. Set JAVA_HOME and ANDROID_HOME.
 ```sh
@@ -51,7 +51,7 @@ cd android-build
 npm ci
 npm run android:build
 ```
-The APK is `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. The application ID is `dev.fabesa.notepad`. Only allowlisted static runtime files are bundled; no remote server URL is used. A debug APK is not a Play Store release. Keep the same signing key if you want in-place updates. GitHub-hosted debug builds may use different keys; if Android reports a signing conflict, export and verify a full backup **outside the app** before uninstalling.
+The APK is `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. The application ID is `dev.fabesa.notepad`. Only allowlisted static runtime files are bundled; no remote server URL is used. This local debug APK is for development only; do not mix debug and permanently signed release APKs. If Android reports a signing conflict, export and verify a full backup **outside the app** before uninstalling.
 
 ## Español
 
@@ -94,7 +94,7 @@ Para desplegar gratis en GitHub Pages: **Settings → Pages → Deploy from a br
 
 ### Generar APK Android
 
-**Opción 1 — GitHub Actions.** Repositorio → Actions → Android APK → Run workflow → seleccioná main. También se compila en PR y push a main. Descargá el ZIP `notepad-android-debug` en Artifacts de la ejecución exitosa y extraé `app-debug.apk`.
+**Opción 1 — GitHub Actions (recomendada para uso normal y actualizaciones).** Primero completá la [configuración única de firma permanente de Android](docs/android-release-signing.md#español). Abrí Actions → **Android release APK** → Run workflow → main. Descargá el ZIP `notepad-android-release-v1.0.N` y extraé la APK firmada. Mantener el certificado permanente y aumentar el código de versión permite actualizar sin desinstalar. La transición inicial desde un APK debug con otra firma requiere respaldo verificado y una única reinstalación. **Android APK** es el workflow separado para PR/debug; esas compilaciones son de pruebas, no de esta serie de actualizaciones.
 
 **Opción 2 — local en Windows/macOS/Linux.** Instalá Node.js 24, JDK 21, Android Studio/SDK y la plataforma requerida. Configurá JAVA_HOME y ANDROID_HOME.
 ```sh
@@ -102,4 +102,4 @@ cd android-build
 npm ci
 npm run android:build
 ```
-El APK aparece en `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. Identificador `dev.fabesa.notepad`. Solo se empaquetan los archivos estáticos permitidos, sin URL remota. El APK debug no es una versión de Play Store. Conservá la misma clave de firma para actualizar sin desinstalar. Las compilaciones debug de GitHub pueden usar claves distintas; si Android detecta un conflicto de firma, exportá y verificá un respaldo **fuera de la aplicación** antes de desinstalar.
+El APK aparece en `android-build/android/app/build/outputs/apk/debug/app-debug.apk`. Identificador `dev.fabesa.notepad`. Solo se empaquetan los archivos estáticos permitidos, sin URL remota. Esta APK debug local es únicamente de desarrollo; no mezclés instalaciones debug y release con firma permanente. Si Android detecta un conflicto de firma, exportá y verificá un respaldo **fuera de la aplicación** antes de desinstalar.
