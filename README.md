@@ -1,6 +1,6 @@
 # Notepad · Fabesa
 
-[English](#english) | [Español](#español)
+[English](#english) | [Español](#español) | [Functional roadmap / Hoja de ruta](docs/roadmap.md)
 
 ## English
 
@@ -8,7 +8,7 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 
 ### Features
 
-- Create, edit and automatically save plain-text notes with an optional title.
+- Create, edit and automatically save plain-text notes with an optional title in a full-screen editor. A compact icon toolbar keeps the writing area clear; color and additional actions open only when needed.
 - Color-coded notes, search by title or content, pin important notes, sort by title/creation/edit date, choose list or grid, archive/unarchive and explicitly delete.
 - Share a note as plain text (copy/paste, device share sheet when available), TXT or app-specific individual JSON.
 - Import individual Notepad JSON, preserving color, text, dates and status in a fresh independent copy. Import pasted text or several UTF-8 text files at once.
@@ -22,7 +22,7 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 3. In Notepad, choose **Import notes**. Paste the content and optionally enter the title, or select one or several UTF-8 files.
 4. Review the import and confirm **Import as copies**. Your existing notes remain untouched.
 
-This is a text migration, not a native importer of proprietary/encrypted backups or formatted attachment files. Direct Android sharing supports plain text (ACTION_SEND, text/plain), not a shared binary file or a Google Drive private backup. Digital Notes Studios' **Notepad – Notes and To Do List** (com.ztnstudio.notepad) stores its Google Drive backup in its own private app-data folder; export/share the notes individually instead. Color, dates, alarms, passwords and formatting from ColorNote cannot be recovered from plain text. The original text is kept as written; checklist content is imported as text, not interactive tasks. See [ColorNote's sharing guide](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No automatic access to ColorNote's storage or account.
+This is a text migration, not a native importer of proprietary/encrypted backups or formatted attachment files. Direct Android sharing supports plain text (ACTION_SEND, text/plain), not a shared binary file or a Google Drive private backup. Digital Notes Studios' **Notepad – Notes and To Do List** (com.ztnstudio.notepad) stores its Google Drive backup in its own private app-data folder; export/share the notes individually instead. Colors, dates, alarms, passwords and formatting from the source app cannot be recovered from plain text. Checklist content is imported as text, not interactive tasks. No automatic access to the source app's storage or account.
 
 ### Data and privacy
 
@@ -59,7 +59,7 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 
 ### Funciones
 
-- Crear, editar y guardar automáticamente notas de texto con título opcional.
+- Crear, editar y guardar automáticamente notas de texto con título opcional en un editor de pantalla completa. La barra de íconos compacta maximiza el espacio de escritura; la paleta de colores y las demás acciones aparecen solo al solicitarlas.
 - Colores, búsqueda por título o contenido, fijar notas importantes, ordenar por título/creación/edición, vista de lista o cuadrícula, archivar/desarchivar y eliminar con confirmación.
 - Compartir una nota como texto (copiar/pegar, menú de compartir cuando esté disponible), TXT o JSON individual.
 - Importar JSON individual de Notepad, conservando color, texto, fechas y estado como copia independiente. Importar texto pegado o varios archivos UTF-8 a la vez.
@@ -73,7 +73,7 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 3. En Notepad, elegí **Importar notas**. Pegá el contenido y un título opcional o seleccioná uno o varios archivos UTF-8.
 4. Revisá y confirmá **Importar como copias**. Las notas existentes no se reemplazan.
 
-Es una migración de texto, no un importador de respaldos propietarios/cifrados ni de adjuntos con formato. La recepción directa de Android admite texto plano (ACTION_SEND, text/plain), no un archivo binario ni un respaldo privado de Drive. **Bloc de notas – Notas y listas** de Digital Notes Studios (com.ztnstudio.notepad) guarda su respaldo de Google Drive en una carpeta privada de la aplicación; por eso se deben compartir/exportar las notas individualmente. Sus colores, fechas, alarmas, contraseñas y formato no se recuperan del texto plano. El texto original se conserva; las listas se importan como texto, no como tareas interactivas. Ver [guía de ColorNote](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No accede automáticamente a la cuenta ni almacenamiento de ColorNote.
+Es una migración de texto, no un importador de respaldos propietarios/cifrados ni de adjuntos con formato. La recepción directa de Android admite texto plano (ACTION_SEND, text/plain), no un archivo binario ni un respaldo privado de Drive. **Bloc de notas – Notas y listas** de Digital Notes Studios (com.ztnstudio.notepad) guarda su respaldo de Google Drive en una carpeta privada de la aplicación; por eso se deben compartir/exportar las notas individualmente. Sus colores, fechas, alarmas, contraseñas y formato no se recuperan del texto plano. El texto original se conserva; las listas se importan como texto, no como tareas interactivas. No accede automáticamente a la cuenta ni almacenamiento de la aplicación original.
 
 ### Datos y privacidad
 
