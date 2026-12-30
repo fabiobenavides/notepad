@@ -4,4 +4,6 @@ android-build/android/
 *.apk
 *.jks
 *.keystore
+*.p12
+*.pfx
 .env*
