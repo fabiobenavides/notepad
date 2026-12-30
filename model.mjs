@@ -90,3 +90,18 @@ export function textToNote(text,filename='',makeId=()=>crypto.randomUUID(),now=D
  return newNote({title,body:text},makeId,now);
 }
 export function textShare(note){validateNote(note);return [note.title,note.body].filter(Boolean).join('\n\n')}
+
+// Android share deliveries use a stable UUID. A repeated delivery after saving
+// but before native acknowledgement must never create a second copy.
+export function sharedTextToNote(share,title=share?.title,body=share?.text,now=Date.now()){
+ if(!share||typeof share.id!=='string'||!uuid.test(share.id)||share.error!==''||typeof share.title!=='string'||typeof share.text!=='string')fail('invalidText');
+ str(title,MAX_TITLE);
+ const parsed=textToNote(body,'',()=>share.id,now);
+ return validateNote({...parsed,title:title.trim()});
+}
+export function addSharedNote(data,note,confirmed){
+ if(confirmed!==true)return false;
+ validateState(data);validateNote(note);
+ if(data.notes.some(n=>n.id.toLowerCase()===note.id.toLowerCase()))return data;
+ return validateState({...data,notes:[note,...data.notes]});
+}
