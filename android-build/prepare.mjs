@@ -40,6 +40,33 @@ function icon() {
   }
   writeFileSync(path, manifest);
 }
+function shareTarget() {
+  const main = join(android, 'app', 'src', 'main');
+  const java = join(main, 'java', 'dev', 'fabesa', 'notepad');
+  const manifestPath = join(main, 'AndroidManifest.xml');
+  const filter = [
+    '            <intent-filter>',
+    '                <action android:name="android.intent.action.SEND" />',
+    '                <category android:name="android.intent.category.DEFAULT" />',
+    '                <data android:mimeType="text/plain" />',
+    '            </intent-filter>',
+  ].join('\n');
+  let manifest = readFileSync(manifestPath, 'utf8');
+  const activity = /<activity\b[^>]*android:name="\.MainActivity"[^>]*>[\s\S]*?<\/activity>/;
+  assert.match(manifest, activity);
+  const previous = manifest.match(activity)[0];
+  assert.match(previous, /android:exported="true"/);
+  assert.match(previous, /android:launchMode="singleTask"/);
+  if (!previous.includes(filter)) {
+    assert.ok(!previous.includes('android.intent.action.SEND'), 'Unexpected existing share filter');
+    manifest = manifest.replace(activity, block => block.replace('</activity>', filter + '\n        </activity>'));
+    writeFileSync(manifestPath, manifest);
+  }
+  mkdirSync(java, { recursive: true });
+  for (const name of ['MainActivity.java', 'SharedNotePlugin.java']) {
+    copyFileSync(join(here, 'native', name), join(java, name));
+  }
+}
 const flag = process.argv[2];
 assert.ok(flag === undefined || flag === '--stage' || flag === '--build');
 stage();
@@ -48,6 +75,7 @@ if (flag !== '--stage') {
   if (!existsSync(android)) run(process.execPath, [cap, 'add', 'android']);
   run(process.execPath, [cap, 'sync', 'android']);
   icon();
+  shareTarget();
   for (const file of assets) assert.deepEqual(readFileSync(join(nativePublic, file)), readFileSync(join(www, file)), file);
   console.log('All runtime files copied into the native application.');
   if (flag === '--build') {

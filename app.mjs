@@ -1,4 +1,4 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote} from './model.mjs';
 import {canShareText,copyText,shareText,shareFile} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
@@ -123,7 +123,7 @@ function backupDialog(){
 }
 function importDialog(){
  showDialog(tx('Importar notas','Import notes'));
- content.append(node('p','',tx('Desde ColorNote: abrí una nota, elegí Enviar y copiá su texto o guardalo como archivo de texto. Podés seleccionar varios archivos UTF-8 a la vez. También se acepta JSON individual de Notepad; no respaldos propietarios de ColorNote.','From ColorNote: open a note, choose Send, and copy the text or save it as a text file. Select several UTF-8 files at once. Individual Notepad JSON is supported; proprietary ColorNote backups are not.')));
+ content.append(node('p','',tx('Desde otra app: compartí una nota como texto con Notepad en Android, o pegá su texto aquí. Podés seleccionar varios archivos UTF-8 a la vez. También se acepta JSON individual de Notepad; no respaldos privados o propietarios de otras apps.','From another app: share a note as text with Notepad on Android, or paste its text here. Select several UTF-8 files at once. Individual Notepad JSON is supported; private or proprietary backups from other apps are not.')));
  const [titleLabel,title]=field(tx('Título (opcional, para texto pegado)','Title (optional, for pasted text)'),'text');title.maxLength=MAX_TITLE;
  const [bodyLabel,body]=field(tx('Pegar texto de una nota','Paste note text'),'textarea');body.rows=5;body.maxLength=MAX_TEXT;
  const [fileLabel,input]=field(tx('O elegir archivos de texto / JSON individual','Or choose text files / individual JSON'),'file');input.multiple=true;
@@ -164,5 +164,69 @@ $('#view-toggle').onclick=()=>{if(persist({...data,view:data.view==='grid'?'list
 for(const lang of ['es','en'])$('#lang-'+lang).onclick=()=>{if(persist({...data,language:lang})){const url=new URL(location.href);url.searchParams.set('lang',lang);history.replaceState(null,'',url);render()}};
 window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast(tx('Los datos cambiaron en otra pestaña. Cerrá esta pestaña antes de seguir editando.','Data changed in another tab. Close this tab before editing further.'));loadError=true;return}try{data=read(localStorage);render()}catch{loadError=true;render()}});
 window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
+// The native Capacitor plugin is absent on the website. It queues cold and
+// warm Android shares until the user has reviewed and saved or discarded them.
+const sharedPlugin=globalThis.Capacitor?.isNativePlatform?.()===true&&globalThis.Capacitor.isPluginAvailable('SharedNote')?globalThis.Capacitor.Plugins.SharedNote:null;
+let shareBusy=false,shareAgain=false,sharePreview=false;
+function scheduleShared(){setTimeout(()=>{void pumpShared()},0)}
+async function pumpShared(){
+ if(!sharedPlugin)return;
+ if(shareBusy){shareAgain=true;return}
+ if(dlg.open)return;
+ shareBusy=true;
+ try{
+  const item=await sharedPlugin.peek();
+  if(!item?.pending||dlg.open)return;
+  // Covers a WebView reload or an acknowledgement failure after a successful save.
+  if(data.notes.some(n=>n.id.toLowerCase()===String(item.id).toLowerCase())){
+   await sharedPlugin.acknowledge({id:item.id});shareAgain=true;return;
+  }
+  openSharedPreview(item);
+ }catch{toast(tx('No se pudo leer la nota compartida. Volvé a compartirla.','Could not read the shared note. Share it again.'))}
+ finally{shareBusy=false;if(shareAgain){shareAgain=false;scheduleShared()}}
+}
+function openSharedPreview(item){
+ showDialog(tx('Nota compartida','Shared note'));sharePreview=true;
+ const status=statusEl(),actions=node('div','actions');
+ let original;
+ try{original=sharedTextToNote(item)}catch{}
+ let saved=false,running=false,saveButton;
+ const discard=btn(tx('Cancelar','Cancel'),()=>finish());
+ async function finish(){
+  if(running)return;running=true;discard.disabled=true;if(saveButton)saveButton.disabled=true;
+  try{await sharedPlugin.acknowledge({id:item.id});sharePreview=false;dlg.close()}
+  catch{status.textContent=tx('No se pudo cerrar la recepción. Intentá de nuevo.','Could not close the shared note. Try again.')}
+  finally{running=false;discard.disabled=false;if(saveButton)saveButton.disabled=saved||loadError}
+ }
+ if(original){
+  content.append(node('p','',tx('Revisá el texto antes de guardarlo. Se agregará una nota nueva; las demás no cambiarán.','Review the text before saving. A new note will be added; existing notes are unchanged.')));
+  const [titleLabel,title]=field(tx('Título (opcional)','Title (optional)'),'text',original.title);title.maxLength=MAX_TITLE;
+  const [bodyLabel,body]=field(tx('Contenido','Content'),'textarea',original.body);body.maxLength=MAX_TEXT;body.rows=9;
+  saveButton=btn(tx('Guardar como nota nueva','Save as new note'),async()=>{
+   if(running||saved)return;
+   try{
+    const note=sharedTextToNote(item,title.value,body.value);
+    const next=addSharedNote(data,note,true);
+    if(!persist(next)){status.textContent=tx('No se pudo guardar. Tu texto sigue aquí; podés copiarlo e intentar de nuevo.','Could not save. Your text remains here; copy it or retry.');return}
+    saved=true;saveButton.disabled=true;title.readOnly=true;body.readOnly=true;discard.textContent=tx('Cerrar','Close');
+    status.textContent=tx('Nota guardada.','Note saved.');
+    filter.archive=false;filter.query='';filter.color='all';$('#search').value='';
+    await finish();toast(tx('Nota compartida guardada.','Shared note saved.'));
+   }catch{status.textContent=tx('El texto está vacío, es inválido o supera el límite.','The text is empty, invalid or too large.')}
+  },'primary');saveButton.disabled=loadError;
+  actions.append(saveButton);content.append(titleLabel,bodyLabel);
+ }else{
+  content.append(node('p','',tx('No se recibió texto válido. Elegí compartir como texto; si tenés un archivo TXT, usá Importar notas.','No valid text was received. Choose share as text; for a TXT file, use Import notes.')));
+ }
+ actions.append(discard);content.append(status,actions);
+}
+dlg.addEventListener('cancel',ev=>{if(sharePreview){ev.preventDefault();toast(tx('Guardá la nota o elegí Cancelar.','Save the note or choose Cancel.'))}});
+dlg.addEventListener('close',scheduleShared);
+if(sharedPlugin){
+ sharedPlugin.addListener('available',()=>{if(dlg.open)toast(tx('Hay una nota compartida pendiente. Cerrá esta ventana para revisarla.','A shared note is waiting. Close this window to review it.'));scheduleShared()}).then(scheduleShared).catch(scheduleShared);
+ window.addEventListener('focus',scheduleShared);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleShared()});
+ scheduleShared();
+}
 render();
 if('serviceWorker' in navigator&&!globalThis.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});

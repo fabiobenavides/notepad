@@ -15,13 +15,14 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 - Full versioned JSON backup includes notes and preferences; restoring replaces all local data only after explicit confirmation. Single-note imports append instead of replacing.
 - Spanish and English interface. The content you write is never translated.
 
-### Move notes from ColorNote
+### Import notes from other Android apps
 
-1. In ColorNote, open the note and choose **Send** (share as plain text), then copy the text or save it to a UTF-8 text file using a compatible text editor/file app. Some shared text files have no extension.
-2. In Notepad, choose **Import notes**. Paste the content and optionally enter the title, or select one or several UTF-8 files.
-3. Review the import and confirm **Import as copies**. Your existing notes remain untouched.
+1. In the original notes app, open a note and choose **Share/Send as text**. On Android, select **Notepad** in the system share sheet. Review the received title and text, edit if needed, then choose **Save as new note** or Cancel. Each explicit share adds a separate note; it never overwrites previous notes. This works offline and requests no broad storage permissions.
+2. If the sender only exports a file, save it as UTF-8 text using a compatible text editor/file app. Some shared text files have no extension.
+3. In Notepad, choose **Import notes**. Paste the content and optionally enter the title, or select one or several UTF-8 files.
+4. Review the import and confirm **Import as copies**. Your existing notes remain untouched.
 
-This is a text migration, not a native importer of ColorNote's proprietary/encrypted backups or formatted attachment files. Color, dates, alarms, passwords and formatting from ColorNote cannot be recovered from plain text. The original text is kept as written; checklist content is imported as text, not interactive tasks. See [ColorNote's sharing guide](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No automatic access to ColorNote's storage or account.
+This is a text migration, not a native importer of proprietary/encrypted backups or formatted attachment files. Direct Android sharing supports plain text (ACTION_SEND, text/plain), not a shared binary file or a Google Drive private backup. Digital Notes Studios' **Notepad – Notes and To Do List** (com.ztnstudio.notepad) stores its Google Drive backup in its own private app-data folder; export/share the notes individually instead. Color, dates, alarms, passwords and formatting from ColorNote cannot be recovered from plain text. The original text is kept as written; checklist content is imported as text, not interactive tasks. See [ColorNote's sharing guide](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No automatic access to ColorNote's storage or account.
 
 ### Data and privacy
 
@@ -65,13 +66,14 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 - Respaldo completo JSON versionado con notas y preferencias; la restauración reemplaza todos los datos solo tras confirmación. La importación individual agrega copias.
 - Interfaz en español e inglés. El contenido que escribís no se traduce.
 
-### Migrar notas desde ColorNote
+### Importar notas desde otras apps Android
 
-1. En ColorNote, abrí la nota y elegí **Enviar** (compartir como texto). Copiá el texto o guardalo en un archivo de texto UTF-8 con un editor o administrador de archivos compatible. Algunos archivos compartidos no tienen extensión.
-2. En Notepad, elegí **Importar notas**. Pegá el contenido y un título opcional o seleccioná uno o varios archivos UTF-8.
-3. Revisá y confirmá **Importar como copias**. Las notas existentes no se reemplazan.
+1. En la app original abrí una nota y elegí **Compartir/Enviar como texto**. En Android, seleccioná **Notepad** en el menú de compartir. Revisá el título y contenido recibido, editalos si hace falta y elegí **Guardar como nota nueva** o Cancelar. Cada envío confirmado agrega una nota independiente, nunca reemplaza las anteriores. Funciona sin Internet ni permisos amplios de almacenamiento.
+2. Si la app original solo exporta un archivo, guardalo en texto UTF-8 con un editor o administrador de archivos compatible. Algunos archivos compartidos no tienen extensión.
+3. En Notepad, elegí **Importar notas**. Pegá el contenido y un título opcional o seleccioná uno o varios archivos UTF-8.
+4. Revisá y confirmá **Importar como copias**. Las notas existentes no se reemplazan.
 
-Es una migración de texto, no un importador de respaldos propietarios/cifrados ni de adjuntos con formato de ColorNote. Sus colores, fechas, alarmas, contraseñas y formato no se recuperan del texto plano. El texto original se conserva; las listas se importan como texto, no como tareas interactivas. Ver [guía de ColorNote](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No accede automáticamente a la cuenta ni almacenamiento de ColorNote.
+Es una migración de texto, no un importador de respaldos propietarios/cifrados ni de adjuntos con formato. La recepción directa de Android admite texto plano (ACTION_SEND, text/plain), no un archivo binario ni un respaldo privado de Drive. **Bloc de notas – Notas y listas** de Digital Notes Studios (com.ztnstudio.notepad) guarda su respaldo de Google Drive en una carpeta privada de la aplicación; por eso se deben compartir/exportar las notas individualmente. Sus colores, fechas, alarmas, contraseñas y formato no se recuperan del texto plano. El texto original se conserva; las listas se importan como texto, no como tareas interactivas. Ver [guía de ColorNote](https://www.colornote.com/faq-question/can-i-send-a-note-to-others/). No accede automáticamente a la cuenta ni almacenamiento de ColorNote.
 
 ### Datos y privacidad
 

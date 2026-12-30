@@ -32,3 +32,25 @@ assert.throws(()=>appendNotes(blocked,both,[text1],true,make),/storage/);assert.
 assert.throws(()=>restore(blocked,parseExport(full),true),/storage/);assert.deepEqual(read(storage),original);
 restore(storage,parseExport(full),true);assert.deepEqual(read(storage),data);
 console.log('PASS: local notes, search, color, pin, archive, backups, isolated JSON and text imports, limits, invalid files, cancellation, and storage failure.');
+
+// Native shared notes are approved as new copies and replayed IDs cannot duplicate.
+const {sharedTextToNote,addSharedNote}=await import('./model.mjs');
+const incoming={id:id(999),title:'Una nota',text:'Hola\r\n<script>texto literal</script>',error:''};
+const received=sharedTextToNote(incoming,'Título editado',incoming.text,500);
+assert.equal(received.id,incoming.id);assert.equal(received.title,'Título editado');assert.equal(received.body,'Hola\n<script>texto literal</script>');
+assert.equal(addSharedNote(data,received,false),false);
+const receivedState=addSharedNote(data,received,true);
+assert.deepEqual(receivedState.notes.slice(1),data.notes);assert.equal(receivedState.notes[0],received);assert.equal(receivedState.language,data.language);assert.equal(receivedState.view,data.view);
+assert.equal(addSharedNote(receivedState,received,true),receivedState);
+const another=sharedTextToNote({...incoming,id:id(1000)},'',incoming.text,501);
+assert.equal(addSharedNote(receivedState,another,true).notes.length,receivedState.notes.length+1);
+assert.throws(()=>sharedTextToNote({...incoming,error:'invalid'}));
+assert.throws(()=>sharedTextToNote({...incoming,id:'bad'}));
+assert.throws(()=>sharedTextToNote(incoming,'a'.repeat(201)));
+assert.throws(()=>sharedTextToNote(incoming,'','a'.repeat(MAX_TEXT+1)));
+assert.throws(()=>sharedTextToNote(incoming,'','\0'));
+assert.throws(()=>sharedTextToNote(incoming,'','  '));
+assert.throws(()=>write(blocked,receivedState),/storage/);
+assert.deepEqual(read(storage),data);
+write(storage,receivedState);assert.deepEqual(read(storage),receivedState);
+console.log('PASS: Android share preview, approval, replay protection, distinct copies, validation and storage failure.');
