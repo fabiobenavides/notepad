@@ -1,5 +1,5 @@
 import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote} from './model.mjs';
-import {canShareText,copyText,shareText,shareFile} from './sharing.mjs';
+import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
 const requested=new URL(location.href).searchParams.get('lang');
@@ -194,9 +194,11 @@ $('#view-toggle').onclick=()=>{if(persist({...data,view:data.view==='grid'?'list
 for(const lang of ['es','en'])$('#lang-'+lang).onclick=()=>{if(persist({...data,language:lang})){const url=new URL(location.href);url.searchParams.set('lang',lang);history.replaceState(null,'',url);render()}};
 window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast(tx('Los datos cambiaron en otra pestaña. Cerrá esta pestaña antes de seguir editando.','Data changed in another tab. Close this tab before editing further.'));loadError=true;return}try{data=read(localStorage);render()}catch{loadError=true;render()}});
 window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
+// Render the saved/default language immediately, before any optional native integration.
+render();
 // The native Capacitor plugin is absent on the website. It queues cold and
 // warm Android shares until the user has reviewed and saved or discarded them.
-const sharedPlugin=globalThis.Capacitor?.isNativePlatform?.()===true&&globalThis.Capacitor.isPluginAvailable('SharedNote')?globalThis.Capacitor.Plugins.SharedNote:null;
+let sharedPlugin=null;
 let shareBusy=false,shareAgain=false,sharePreview=false;
 function scheduleShared(){setTimeout(()=>{void pumpShared()},0)}
 async function pumpShared(){
@@ -252,11 +254,17 @@ function openSharedPreview(item){
 }
 dlg.addEventListener('cancel',ev=>{if(sharePreview){ev.preventDefault();toast(tx('Guardá la nota o elegí Cancelar.','Save the note or choose Cancel.'))}});
 dlg.addEventListener('close',scheduleShared);
-if(sharedPlugin){
- sharedPlugin.addListener('available',()=>{if(dlg.open)toast(tx('Hay una nota compartida pendiente. Cerrá esta ventana para revisarla.','A shared note is waiting. Close this window to review it.'));scheduleShared()}).then(scheduleShared).catch(scheduleShared);
- window.addEventListener('focus',scheduleShared);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)scheduleShared()});
- scheduleShared();
+const receiver=createSharedReceiver({
+ onAvailable:()=>{if(dlg.open)toast(tx('Hay una nota compartida pendiente. Cerrá esta ventana para revisarla.','A shared note is waiting. Close this window to review it.'));scheduleShared()},
+ onReady:scheduleShared
+});
+function connectShared(){
+ const plugin=receiver.connect();
+ if(plugin){sharedPlugin=plugin;scheduleShared()}
 }
-render();
-if('serviceWorker' in navigator&&!globalThis.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
+window.addEventListener('focus',connectShared);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)connectShared()});
+connectShared();
+// A bounded retry covers delayed bridge injection; focus/resume can retry later.
+setTimeout(connectShared,500);
+if('serviceWorker' in navigator&&canUseServiceWorker())navigator.serviceWorker.register('./sw.js').catch(()=>{});
