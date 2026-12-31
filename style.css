@@ -28,3 +28,6 @@ dialog.editor-screen #dialog-content{height:100%;display:flex;flex-direction:col
 /* The rules follow the textarea's own scrolling and line height, not the note text. */
 .editor-screen .editor-body.ruled{--writing-line:1.75rem;background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--writing-line) - 1px),#20313526 calc(var(--writing-line) - 1px),#20313526 var(--writing-line));background-origin:content-box;background-clip:content-box;background-attachment:local}
 .editor-screen .editor-title:focus-visible,.editor-screen .editor-body:focus-visible{outline:2px solid #478d7c;outline-offset:-2px}
+
+/* Trash body is read-only, with no HTML interpretation. */
+.trash-info{font-size:.85rem;color:var(--muted);margin:.25rem 0 .65rem}#empty-trash{margin-bottom:.75rem}.trash-preview{white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:.8rem;min-height:3rem}

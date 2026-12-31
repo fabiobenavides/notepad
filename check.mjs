@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,RULED_KEY,readRuledEditor,writeRuledEditor} from './model.mjs';
+import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,RULED_KEY,readRuledEditor,writeRuledEditor,MAX_NOTES,TRASH_RETENTION_MS,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash} from './model.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let next=1;const make=()=>id(next++);
 const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
@@ -26,7 +26,7 @@ assert.equal(text1.title,'ColorNote Export');assert.equal(text1.body,'Hola\nMund
 const both=appendNotes(storage,copied,[text1,text2],true,make);assert.equal(both.notes.length,5);assert.deepEqual(both.notes.slice(2),copied.notes);assert.equal(textShare(text1),'ColorNote Export\n\nHola\nMundo');assert.equal(appendNotes(storage,both,[text1],false),false);
 assert.throws(()=>textToNote('   ','',make));assert.throws(()=>textToNote('a\0b','',make));assert.throws(()=>textToNote('a'.repeat(MAX_TEXT+1),'',make));
 assert.throws(()=>parseExport(' '.repeat(MAX_BYTES+1)));assert.throws(()=>parseExport('bad'));assert.throws(()=>appendNotes(storage,both,[text1],true,()=>text1.id));
-for(const mutate of [x=>x.version=2,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
+for(const mutate of [x=>x.version=3,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
 const blocked={...storage,setItem(){throw Error('quota')}};const original=read(storage);
 assert.throws(()=>appendNotes(blocked,both,[text1],true,make),/storage/);assert.deepEqual(read(storage),original);
 assert.throws(()=>restore(blocked,parseExport(full),true),/storage/);assert.deepEqual(read(storage),original);
@@ -82,7 +82,7 @@ assert.equal(canUseServiceWorker({}),false);
 assert.equal(canUseServiceWorker({isNativePlatform:()=>{throw Error('bridge not ready')}}),false);
 console.log('PASS: absent, incomplete, throwing and rejecting native bridge; late listener retry and deduplication; service worker isolation.');
 
-// Ruled editor preference is local-only and never changes the v1 note schema.
+// Ruled editor preference is local-only and never changes the versioned note schema.
 const displayStorage=memory();write(displayStorage,data);
 const originalRaw=displayStorage.getItem(KEY);
 assert.equal(readRuledEditor(displayStorage),false);
@@ -99,3 +99,56 @@ assert.throws(()=>writeRuledEditor(displayStorage,'true'),/invalid/);
 assert.throws(()=>writeRuledEditor(blocked,true),/storage/);
 assert.equal(readRuledEditor({getItem(){throw Error('blocked')}}),false);
 console.log('PASS: ruled editor preference, persistence, v1 backup compatibility and storage failure.');
+
+// v1 saved data and full backups migrate without changing any note metadata.
+const legacy={language:data.language,view:data.view,notes:data.notes};
+const legacyBackup={app:'fabesa-notepad',version:1,data:legacy};
+const legacyStorage=memory();legacyStorage.setItem(KEY,JSON.stringify(legacy));
+assert.deepEqual(read(legacyStorage),{...legacy,trash:[]});
+assert.equal(legacyStorage.getItem(KEY),JSON.stringify(legacy));
+assert.deepEqual(restore(legacyStorage,parseExport(JSON.stringify(legacyBackup)),true),data);
+assert.throws(()=>parseExport(JSON.stringify({...legacyBackup,data:{...legacy,trash:[]}})));
+assert.throws(()=>parseExport(JSON.stringify({...legacyBackup,version:2})));
+
+// Trash preserves the complete note and exact deletion date, including archived/pinned state.
+const at=Date.UTC(2026,0,1),expiry=at+90*24*60*60*1000;
+assert.equal(TRASH_RETENTION_MS,expiry-at);
+const archived=changeNote(data,b.id,{archived:true,pinned:true},400);
+const expected=archived.notes.find(n=>n.id===b.id);
+const trashed=moveToTrash(archived,b.id,at);
+assert.equal(trashed.notes.length,1);assert.deepEqual(trashed.trash,[{note:expected,deletedAt:at}]);
+assert.deepEqual(archived.notes.find(n=>n.id===b.id),expected);assert.equal(archived.trash.length,0);
+assert.equal(trashExpiresAt(trashed.trash[0]),expiry);
+assert.equal(visibleNotes(trashed,{archive:true}).length,0);assert.equal(visibleNotes(trashed,{query:'other'}).length,0);
+assert.equal(visibleTrash(trashed,{query:'Other'},at).length,1);assert.equal(visibleTrash(trashed,{color:'sun'},at).length,0);
+assert.equal(visibleTrash(trashed,{},expiry-1).length,1);assert.equal(visibleTrash(trashed,{},expiry).length,0);
+assert.equal(hasNoteId(trashed,b.id.toUpperCase()),true);assert.equal(addSharedNote(trashed,expected,true),trashed);
+assert.throws(()=>moveToTrash(trashed,b.id,at));assert.throws(()=>changeNote(trashed,b.id,{title:'changed'}));
+assert.deepEqual(restoreTrashedNote(trashed,b.id,expiry-1).notes.find(n=>n.id===b.id),expected);
+assert.equal(restoreTrashedNote(trashed,b.id,expiry-1).trash.length,0);
+assert.throws(()=>restoreTrashedNote(trashed,b.id,expiry),/expired/);
+assert.equal(purgeExpired(trashed,expiry-1),trashed);assert.equal(purgeExpired(trashed,at-1),trashed);
+const expired=purgeExpired(trashed,expiry);assert.equal(expired.trash.length,0);assert.deepEqual(expired.notes,trashed.notes);
+assert.equal(purgeExpired(expired,expiry+1),expired);
+const bothTrash=moveToTrash(trashed,a.id,at+1000);assert.equal(purgeExpired(bothTrash,expiry).trash.length,1);assert.equal(purgeExpired(bothTrash,expiry).trash[0].note.id,a.id);
+assert.equal(deleteTrashedNote(bothTrash,b.id,false),false);assert.equal(emptyTrash(bothTrash,false),false);
+assert.equal(deleteTrashedNote(bothTrash,b.id,true).trash.length,1);assert.equal(emptyTrash(bothTrash,true).trash.length,0);assert.equal(bothTrash.trash.length,2);
+assert.throws(()=>deleteTrashedNote(trashed,a.id,true));
+
+// v2 backup stores trash with original deadlines; expired entries never reappear on restore.
+const trashBackup=parseExport(fullExport(bothTrash));assert.equal(trashBackup.version,2);assert.deepEqual(trashBackup.data,bothTrash);
+const persistedTrash=memory();write(persistedTrash,bothTrash);assert.deepEqual(read(persistedTrash),bothTrash);
+assert.equal(restore(persistedTrash,trashBackup,false,expiry),false);assert.deepEqual(read(persistedTrash),bothTrash);
+assert.deepEqual(restore(persistedTrash,trashBackup,true,expiry-1),bothTrash);
+assert.deepEqual(restore(persistedTrash,trashBackup,true,expiry),purgeExpired(bothTrash,expiry));
+assert.equal(restore(persistedTrash,trashBackup,true,expiry+1000).trash.length,0);
+const wontWrite={...persistedTrash,setItem(){throw Error('quota')}};
+write(persistedTrash,bothTrash);assert.throws(()=>write(wontWrite,purgeExpired(bothTrash,expiry)),/storage/);assert.deepEqual(read(persistedTrash),bothTrash);
+assert.throws(()=>restore(wontWrite,trashBackup,true,expiry),/storage/);assert.deepEqual(read(persistedTrash),bothTrash);
+for(const mutate of [x=>x.data.trash[0].deletedAt=-1,x=>x.data.trash[0].deletedAt=8640000000000000,x=>x.data.trash[0].unexpected=true,x=>x.data.trash[0].note.title=42,x=>x.data.trash.push(x.data.trash[0]),x=>x.data.notes.push(x.data.trash[0].note),x=>delete x.data.trash]){
+ const v=JSON.parse(fullExport(bothTrash));mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)));
+}
+const uniqueCopy=appendNotes(persistedTrash,trashed,[expected],true,(()=>{let tries=0;return ()=>tries++===0?b.id:id(999999)})());assert.equal(uniqueCopy.notes[0].id,id(999999));assert.deepEqual(uniqueCopy.trash,trashed.trash);
+const capData={...blank(),notes:Array.from({length:MAX_NOTES-1},(_,i)=>newNote({},()=>id(i+20000),100)),trash:[{note:expected,deletedAt:at}]};
+assert.throws(()=>appendNotes(persistedTrash,capData,[a],true,make));assert.throws(()=>addSharedNote(capData,a,true));
+console.log('PASS: v1 migration, trash metadata, 90-day boundary, mixed expiry, confirmed deletion, v2 restore, ID isolation, storage failure and combined limits.');

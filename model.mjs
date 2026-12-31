@@ -3,6 +3,7 @@ export const KEY='fabesa-notepad-v1';
 export const RULED_KEY='fabesa-notepad-ruled-editor';
 export function readRuledEditor(storage){try{return storage.getItem(RULED_KEY)==='true'}catch{return false}}
 export function writeRuledEditor(storage,enabled){if(typeof enabled!=='boolean')throw Error('invalid');try{storage.setItem(RULED_KEY,String(enabled))}catch{throw Error('storage')}return enabled}
+export const TRASH_RETENTION_MS=90*24*60*60*1000;
 export const MAX_BYTES=5*1024*1024,MAX_TEXT=200000,MAX_TITLE=200,MAX_NOTES=3000;
 export const COLORS=['paper','sun','rose','mint','sky','lavender','sand'];
 export const LANGUAGES=['es','en'];
@@ -12,7 +13,7 @@ export const bytes=s=>new TextEncoder().encode(s).length;
 const shape=(v,keys)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.getPrototypeOf(v)!==Object.prototype||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))fail()};
 const str=(v,max)=>{if(typeof v!=='string'||v.length>max)fail()};
 const time=v=>{if(!Number.isSafeInteger(v)||v<0||v>8640000000000000)fail()};
-export function blank(language='es'){return {language,view:'grid',notes:[]}}
+export function blank(language='es'){return {language,view:'grid',notes:[],trash:[]}}
 export function validateNote(note){
  shape(note,['id','title','body','color','pinned','archived','createdAt','updatedAt']);
  if(typeof note.id!=='string'||!uuid.test(note.id))fail();
@@ -21,15 +22,59 @@ export function validateNote(note){
  time(note.createdAt);time(note.updatedAt);if(note.updatedAt<note.createdAt)fail();
  return note;
 }
-export function validateState(data){
- shape(data,['language','view','notes']);
- if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||data.notes.length>MAX_NOTES)fail();
- const ids=new Set();for(const note of data.notes){validateNote(note);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+function validateNotes(data,legacy=false){
+ shape(data,legacy?['language','view','notes']:['language','view','notes','trash']);
+ if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||(!legacy&&!Array.isArray(data.trash)))fail();
+ const trash=legacy?[]:data.trash;
+ if(data.notes.length+trash.length>MAX_NOTES)fail();
+ const ids=new Set();
+ function check(note){validateNote(note);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+ for(const note of data.notes)check(note);
+ for(const entry of trash){shape(entry,['note','deletedAt']);time(entry.deletedAt);if(entry.deletedAt>8640000000000000-TRASH_RETENTION_MS)fail();check(entry.note)}
  return data;
 }
+export function validateState(data){return validateNotes(data)}
+function migrateLegacy(data){validateNotes(data,true);return {...data,trash:[]}}
 export function read(storage){
  const saved=storage.getItem(KEY);
- return saved===null?blank():validateState(JSON.parse(saved));
+ if(saved===null)return blank();
+ const data=JSON.parse(saved);
+ return data&&Object.hasOwn(data,'trash')?validateState(data):migrateLegacy(data);
+}
+export function hasNoteId(data,id){
+ const lower=id.toLowerCase();
+ return data.notes.some(n=>n.id.toLowerCase()===lower)||data.trash.some(e=>e.note.id.toLowerCase()===lower);
+}
+export function trashExpiresAt(entry){return entry.deletedAt+TRASH_RETENTION_MS}
+export function purgeExpired(data,now=Date.now()){
+ validateState(data);time(now);
+ const trash=data.trash.filter(e=>now<trashExpiresAt(e));
+ return trash.length===data.trash.length?data:{...data,trash};
+}
+export function moveToTrash(data,id,now=Date.now()){
+ validateState(data);time(now);
+ const note=data.notes.find(n=>n.id===id);if(!note)fail();
+ return validateState({...data,notes:data.notes.filter(n=>n.id!==id),trash:[{note,deletedAt:now},...data.trash]});
+}
+export function restoreTrashedNote(data,id,now=Date.now()){
+ validateState(data);time(now);
+ const entry=data.trash.find(e=>e.note.id===id);if(!entry)fail();
+ if(now>=trashExpiresAt(entry))fail('expired');
+ return validateState({...data,notes:[entry.note,...data.notes],trash:data.trash.filter(e=>e.note.id!==id)});
+}
+export function deleteTrashedNote(data,id,confirmed){
+ if(confirmed!==true)return false;
+ validateState(data);if(!data.trash.some(e=>e.note.id===id))fail();
+ return {...data,trash:data.trash.filter(e=>e.note.id!==id)};
+}
+export function emptyTrash(data,confirmed){
+ if(confirmed!==true)return false;
+ validateState(data);return {...data,trash:[]};
+}
+export function visibleTrash(data,{query='',color='all',sort='updated'}={},now=Date.now()){
+ const q=normalize(query.trim());
+ return data.trash.filter(e=>now<trashExpiresAt(e)&&(color==='all'||e.note.color===color)&&(!q||normalize(e.note.title+'\n'+e.note.body).includes(q)))
+ .sort((a,b)=>(sort==='title'?normalize(a.note.title||a.note.body).localeCompare(normalize(b.note.title||b.note.body)):sort==='created'?b.note.createdAt-a.note.createdAt:b.deletedAt-a.deletedAt)||a.note.id.localeCompare(b.note.id));
 }
 export function write(storage,data){
  validateState(data);const raw=JSON.stringify(data);
@@ -52,21 +97,21 @@ export function visibleNotes(data,{query='',color='all',archive=false,sort='upda
  .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(a.title||a.body).localeCompare(normalize(b.title||b.body)):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
 }
 const FULL='fabesa-notepad',SINGLE='fabesa-notepad-note';
-export function fullExport(data){return encode({app:FULL,version:1,data:validateState(data)})}
+export function fullExport(data){return encode({app:FULL,version:2,data:validateState(data)})}
 export function noteExport(note){return encode({app:SINGLE,version:1,note:validateNote(note)})}
 function encode(value){const raw=JSON.stringify(value,null,2);if(bytes(raw)>MAX_BYTES)fail('tooLarge');return raw}
 export function parseExport(raw){
  if(typeof raw!=='string'||bytes(raw)>MAX_BYTES)fail('tooLarge');
  let v;try{v=JSON.parse(raw)}catch{fail()}
- if(v?.app===FULL){shape(v,['app','version','data']);if(v.version!==1)fail();validateState(v.data)}
+ if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true);else if(v.version===2)validateState(v.data);else fail()}
  else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version!==1)fail();validateNote(v.note)}
  else fail();
  return v;
 }
-export function restore(storage,backup,confirmed){
+export function restore(storage,backup,confirmed,now=Date.now()){
  if(confirmed!==true)return false;
  const parsed=parseExport(encode(backup));if(parsed.app!==FULL)fail();
- return write(storage,parsed.data);
+ return write(storage,purgeExpired(parsed.version===1?migrateLegacy(parsed.data):parsed.data,now));
 }
 function makeUnique(used,makeId){
  for(let n=0;n<20;n++){const id=makeId();if(!uuid.test(id))fail();if(!used.has(id.toLowerCase())){used.add(id.toLowerCase());return id}}
@@ -74,8 +119,8 @@ function makeUnique(used,makeId){
 }
 export function appendNotes(storage,data,notes,confirmed,makeId=()=>crypto.randomUUID()){
  if(confirmed!==true)return false;
- validateState(data);if(!Array.isArray(notes)||notes.length<1||data.notes.length+notes.length>MAX_NOTES)fail();
- const used=new Set([...data.notes,...notes].map(n=>validateNote(n).id.toLowerCase()));
+ validateState(data);if(!Array.isArray(notes)||notes.length<1||data.notes.length+data.trash.length+notes.length>MAX_NOTES)fail();
+ const used=new Set([...data.notes,...data.trash.map(e=>e.note),...notes].map(n=>validateNote(n).id.toLowerCase()));
  const copies=notes.map(n=>({...n,id:makeUnique(used,makeId)}));
  return write(storage,{...data,notes:[...copies,...data.notes]});
 }
@@ -106,6 +151,6 @@ export function sharedTextToNote(share,title=share?.title,body=share?.text,now=D
 export function addSharedNote(data,note,confirmed){
  if(confirmed!==true)return false;
  validateState(data);validateNote(note);
- if(data.notes.some(n=>n.id.toLowerCase()===note.id.toLowerCase()))return data;
+ if(hasNoteId(data,note.id))return data;
  return validateState({...data,notes:[note,...data.notes]});
 }
