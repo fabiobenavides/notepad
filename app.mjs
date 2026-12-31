@@ -1,9 +1,9 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash} from './model.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
 const requested=new URL(location.href).searchParams.get('lang');
-let data,loadError=false,dirty=false,editorId=null,toastTimer,filter={query:'',color:'all',archive:false,sort:'updated'};
+let data,loadError=false,dirty=false,editorId=null,trashDetailId=null,toastTimer,filter={query:'',color:'all',archive:false,trash:false,sort:'updated'};
 try{data=read(localStorage)}catch{data=blank();loadError=true}
 if(!loadError&&['es','en'].includes(requested)&&requested!==data.language){try{data=write(localStorage,{...data,language:requested})}catch{}}
 const tx=(es,en)=>data.language==='en'?en:es;
@@ -12,6 +12,12 @@ function toast(message){clearTimeout(toastTimer);text('#toast',message);toastTim
 function storageMessage(err){return err?.message==='tooLarge'?tx('El espacio de datos es demasiado grande. Exportá un respaldo y liberá espacio.','The data is too large. Export a backup and free up space.'):tx('No se pudieron guardar los cambios. Tu copia anterior sigue intacta.','Could not save changes. Your previous copy is intact.')}
 function currentStorage(){if(loadError)return false;try{return JSON.stringify(read(localStorage))===JSON.stringify(data)}catch{return false}}
 function persist(next){if(!currentStorage()){loadError=true;toast(tx('No se puede escribir sobre datos que no se pudieron leer.','Cannot write over unreadable data.'));return false}try{data=write(localStorage,next);return true}catch(err){toast(storageMessage(err));return false}}
+function cleanExpired(){if(loadError)return false;if(!data.trash.length)return true;const next=purgeExpired(data);return next===data||persist(next)}
+function refreshExpired(){
+ if(loadError||!data.trash.some(e=>Date.now()>=trashExpiresAt(e)))return;
+ if(!dlg.open){render();return}
+ if(cleanExpired()&&trashDetailId&&!data.trash.some(e=>e.note.id===trashDetailId)){closeDialog();toast(tx('El plazo de 90 días venció.','The 90-day period expired.'))}
+}
 function btn(label,handler,cls=''){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=handler;return b}
 function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n}
 const noteName=n=>n.title.trim()||n.body.trim().split(/\r?\n/)[0].slice(0,80)||tx('Sin título','Untitled');
@@ -22,33 +28,38 @@ function locale(){
  document.documentElement.lang=data.language;$('#lang-es').setAttribute('aria-pressed',String(data.language==='es'));$('#lang-en').setAttribute('aria-pressed',String(data.language==='en'));
  text('#eyebrow',tx('TU ESPACIO PERSONAL','YOUR PERSONAL SPACE'));text('#heading',tx('Escribí. Guardá. Listo.','Write. Save. Done.'));
  text('#intro',tx('Capturá lo importante, a tu ritmo. Sin cuentas, anuncios ni distracciones.','Capture what matters, at your pace. No accounts, ads or distractions.'));
- text('#new-note',tx('+ Nueva nota','+ New note'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));
+ text('#new-note',tx('+ Nueva nota','+ New note'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));text('#trash-label',tx('Papelera','Trash'));text('#empty-trash',tx('Vaciar papelera','Empty trash'));
+ text('#trash-info',tx('Las notas se eliminan definitivamente después de 90 días.','Notes are permanently deleted after 90 days.'));
  text('#color-label',tx('Colores','Colors'));text('#import-note',tx('Importar notas','Import notes'));text('#backups',tx('Respaldo completo','Full backup'));
  text('#search-label',tx('Buscar notas','Search notes'));$('#search').placeholder=tx('Título o contenido…','Title or content…');text('#sort-label',tx('Ordenar','Sort'));
- selectOptions($('#sort'),{updated:tx('Última edición','Last edited'),created:tx('Más recientes','Newest'),title:tx('Título A–Z','Title A–Z')},filter.sort);
+ selectOptions($('#sort'),{updated:filter.trash?tx('Eliminadas recientemente','Recently deleted'):tx('Última edición','Last edited'),created:tx('Más recientes','Newest'),title:tx('Título A–Z','Title A–Z')},filter.sort);
  text('#privacy',tx('Los datos se guardan en este dispositivo. El navegador y el APK tienen espacios separados. Exportá respaldos antes de cambiar de dispositivo o desinstalar. Los archivos compartidos no están cifrados.','Data stays on this device. Browser and APK storage are separate. Export backups before switching devices or uninstalling. Shared files are unencrypted.'));
  $('#storage-warning').hidden=!loadError;
  if(loadError)text('#storage-warning',tx('No se pudieron leer las notas guardadas. No se sobrescribirán.','Saved notes could not be read. They will not be overwritten.'));
  for(const k of ['new-note','import-note','backups','lang-es','lang-en'])$('#'+k).disabled=loadError;
 }
 function render(){
+ if(!dlg.open)cleanExpired();
  locale();text('#active-count',String(data.notes.filter(x=>!x.archived).length));text('#archive-count',String(data.notes.filter(x=>x.archived).length));
- $('#active-notes').setAttribute('aria-pressed',String(!filter.archive));$('#archive-notes').setAttribute('aria-pressed',String(filter.archive));
+ const now=Date.now(),recoverable=visibleTrash(data,{},now);
+ text('#trash-count',String(recoverable.length));$('#trash-info').hidden=!filter.trash;
+ $('#empty-trash').hidden=!filter.trash||!data.trash.length;$('#empty-trash').disabled=loadError;
+ $('#active-notes').setAttribute('aria-pressed',String(!filter.trash&&!filter.archive));$('#archive-notes').setAttribute('aria-pressed',String(!filter.trash&&filter.archive));$('#trash-notes').setAttribute('aria-pressed',String(filter.trash));
  $('#colors').replaceChildren(...['all',...COLORS].map(c=>colorButton(c,filter.color,()=>{filter.color=c;render()})));
  text('#view-toggle',data.view==='grid'?tx('☰ Lista','☰ List'):tx('▦ Cuadrícula','▦ Grid'));
- text('#list-title',filter.archive?tx('Archivadas','Archived'):tx('Mis notas','My notes'));
- const notes=visibleNotes(data,filter);text('#result-count',notes.length+' '+tx('notas','notes'));
+ text('#list-title',filter.trash?tx('Papelera','Trash'):filter.archive?tx('Archivadas','Archived'):tx('Mis notas','My notes'));
+ const entries=filter.trash?visibleTrash(data,filter,now):visibleNotes(data,filter).map(note=>({note}));text('#result-count',entries.length+' '+tx('notas','notes'));
  const host=$('#notes');host.className='notes '+data.view;host.replaceChildren();
- for(const n of notes){
-  const b=btn('',()=>openEditor(n.id),'note-card color-'+n.color);b.append(node('h3','',noteName(n)));
+ for(const entry of entries){const n=entry.note;
+  const b=btn('',()=>filter.trash?openTrashDetail(n.id):openEditor(n.id),'note-card color-'+n.color);b.append(node('h3','',noteName(n)));
   b.append(node('p','body-preview',n.body||tx('Nota vacía','Empty note')));
-  const meta=node('div','meta');meta.append(node('span','',fmt(n.updatedAt)));if(n.pinned)meta.append(node('span','pin',tx('📌 Fijada','📌 Pinned')));b.append(meta);host.append(b);
+  const meta=node('div','meta');meta.append(node('span','',filter.trash?tx('Vence: ','Expires: ')+fmt(trashExpiresAt(entry)):fmt(n.updatedAt)));if(n.pinned&&!filter.trash)meta.append(node('span','pin',tx('📌 Fijada','📌 Pinned')));b.append(meta);host.append(b);
  }
- const empty=$('#empty');empty.hidden=!!notes.length;
- if(!notes.length){
-  empty.replaceChildren(node('h3','',filter.query||filter.color!=='all'?tx('No se encontraron notas','No matching notes'):filter.archive?tx('No hay notas archivadas','No archived notes'):tx('Tu primera idea empieza aquí','Your first idea starts here')));
-  empty.append(node('p','',filter.archive?tx('Archivá notas para mantener tu espacio ordenado.','Archive notes to keep your space tidy.'):tx('Escribí una nota, o traé las que ya tenés.','Write a note, or import your existing ones.')));
-  if(!filter.archive&&!filter.query&&filter.color==='all'&&!loadError)empty.append(btn(tx('+ Crear nota','+ Create note'),createNote,'primary'));
+ const empty=$('#empty');empty.hidden=!!entries.length;
+ if(!entries.length){
+  empty.replaceChildren(node('h3','',filter.query||filter.color!=='all'?tx('No se encontraron notas','No matching notes'):filter.trash?tx('La papelera está vacía','Trash is empty'):filter.archive?tx('No hay notas archivadas','No archived notes'):tx('Tu primera idea empieza aquí','Your first idea starts here')));
+  empty.append(node('p','',filter.trash?tx('Las notas eliminadas aparecen aquí durante 90 días.','Deleted notes appear here for 90 days.'):filter.archive?tx('Archivá notas para mantener tu espacio ordenado.','Archive notes to keep your space tidy.'):tx('Escribí una nota, o traé las que ya tenés.','Write a note, or import your existing ones.')));
+  if(!filter.trash&&!filter.archive&&!filter.query&&filter.color==='all'&&!loadError)empty.append(btn(tx('+ Crear nota','+ Create note'),createNote,'primary'));
  }
 }
 function resizeEditor(){
@@ -59,7 +70,7 @@ function resizeEditor(){
 }
 window.addEventListener('resize',resizeEditor);
 window.visualViewport?.addEventListener('resize',resizeEditor);
-function clearDialog(){content.replaceChildren();dlg.classList.remove('editor-screen');dlg.style.removeProperty('--editor-height');editorId=null;dirty=false}
+function clearDialog(){content.replaceChildren();dlg.classList.remove('editor-screen');dlg.style.removeProperty('--editor-height');editorId=null;trashDetailId=null;dirty=false}
 function showDialog(title,fullScreen=false){clearDialog();dlg.classList.toggle('editor-screen',fullScreen);content.append(node('h2',fullScreen?'visually-hidden':'',title));content.firstChild.id='dialog-title';dlg.showModal();resizeEditor()}
 function closeDialog(){if(dirty){toast(tx('Guardá los cambios pendientes o copialos antes de cerrar.','Save or copy unsaved changes before closing.'));return}dlg.close()}
 dlg.addEventListener('cancel',ev=>{if(dirty){ev.preventDefault();toast(tx('Hay cambios sin guardar.','There are unsaved changes.'))}});
@@ -72,7 +83,7 @@ function iconButton(icon,label,handler,cls=''){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',iconPaths[icon]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width',icon==='more'?3:2);path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);b.append(svg);return b;
 }
-function createNote(){const n=newNote({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
+function createNote(){if(!cleanExpired())return;const n=newNote({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
 function openEditor(id){
  const n=data.notes.find(x=>x.id===id);if(!n)return;
  showDialog(tx('Editar nota','Edit note'),true);editorId=id;
@@ -105,7 +116,7 @@ function openEditor(id){
  const archive=btn('',()=>{if(applyMeta({archived:!current().archived}))closeDialog()});
  const save=iconButton('check',tx('Guardar y cerrar','Save and close'),()=>{if(saveText())closeDialog()},'primary');
  const share=btn(tx('Compartir / exportar','Share / export'),()=>{if(saveText()){const snapshot=current();dlg.close();dlg.addEventListener('close',()=>openShare(snapshot),{once:true})}});
- const del=btn(tx('Eliminar nota','Delete note'),()=>{if(!confirm(tx('¿Eliminar esta nota definitivamente? Esta acción no se puede deshacer.','Permanently delete this note? This cannot be undone.')))return;if(persist({...data,notes:data.notes.filter(x=>x.id!==id)})){dirty=false;closeDialog()}},'danger');
+ const del=btn(tx('Mover a papelera','Move to trash'),()=>{if(!confirm(tx('¿Mover esta nota a la papelera? Podés recuperarla durante 90 días.','Move this note to Trash? You can recover it for 90 days.')))return;if(saveText()&&persist(moveToTrash(data,id))){dirty=false;closeDialog();toast(tx('Nota movida a la papelera.','Note moved to Trash.'))}},'danger');
  function current(){return data.notes.find(x=>x.id===id)}
  function redrawMeta(){const item=current();if(!item)return;colors.replaceChildren(...COLORS.map(c=>colorButton(c,item.color,()=>{if(applyMeta({color:c})){closePanel(colors,chooseColor);chooseColor.focus()}})));swatch.className='editor-swatch color-'+item.color;chooseColor.title=tx('Elegir color: ','Choose color: ')+colorNames()[item.color];chooseColor.setAttribute('aria-label',chooseColor.title);pin.textContent=item.pinned?tx('Desfijar','Unpin'):tx('📌 Fijar','📌 Pin');pin.setAttribute('aria-pressed',String(item.pinned));archive.textContent=item.archived?tx('Desarchivar','Unarchive'):tx('Archivar','Archive')}
  function reportSaved(ok){status.textContent=ok?tx('Guardada','Saved'):tx('Sin guardar','Unsaved');status.title=ok?tx('Guardada en este dispositivo','Saved on this device'):tx('Cambios sin guardar','Unsaved changes');status.classList.toggle('error',!ok);error.hidden=ok;error.textContent=ok?'':tx('Sin guardar. Conservá el texto o volvé a intentar.','Unsaved. Keep the text or retry.')}
@@ -123,6 +134,28 @@ function openEditor(id){
  actions.append(lines,pin,archive,share,del,lineStatus);toolbar.append(back,status,chooseColor,more,save);
  const editor=node('div','editor-writing');editor.append(titleLabel,bodyLabel);
  content.append(toolbar,colors,actions,error,editor);redrawLines();redrawMeta();resizeEditor();
+}
+function openTrashDetail(id){
+ if(loadError||!cleanExpired())return;
+ const entry=data.trash.find(e=>e.note.id===id);
+ if(!entry||Date.now()>=trashExpiresAt(entry)){render();return}
+ const note=entry.note;showDialog(tx('Nota en papelera','Note in Trash'));trashDetailId=id;
+ content.append(node('h3','',noteName(note)),node('p','',tx('Eliminada: ','Deleted: ')+fmt(entry.deletedAt)),node('p','',tx('Eliminación definitiva: ','Permanent deletion: ')+fmt(trashExpiresAt(entry))));
+ const preview=node('div','trash-preview color-'+note.color,note.body||tx('Nota vacía','Empty note'));
+ const status=statusEl(),actions=node('div','actions');
+ actions.append(btn(tx('Restaurar','Restore'),()=>{
+  try{if(persist(restoreTrashedNote(data,id))){closeDialog();toast(tx('Nota restaurada.','Note restored.'))}}
+  catch(err){if(err.message==='expired'){closeDialog();toast(tx('El plazo de 90 días venció.','The 90-day period expired.'))}else status.textContent=tx('No se pudo restaurar la nota.','Could not restore note.')}
+ },'primary'),btn(tx('Eliminar definitivamente','Delete permanently'),()=>{
+  if(!confirm(tx('¿Eliminar definitivamente esta nota? No se puede deshacer.','Permanently delete this note? This cannot be undone.')))return;
+  try{if(persist(deleteTrashedNote(data,id,true))){closeDialog();toast(tx('Nota eliminada definitivamente.','Note permanently deleted.'))}}catch{status.textContent=tx('La nota ya no está disponible.','The note is no longer available.')}
+ },'danger'),btn(tx('Cerrar','Close'),closeDialog));
+ content.append(preview,status,actions);
+}
+function emptyTrashDialog(){
+ if(loadError||!cleanExpired()||!data.trash.length){render();return}
+ if(!confirm(tx('¿Eliminar definitivamente TODAS las notas de la papelera ('+data.trash.length+')? No se puede deshacer.','Permanently delete ALL notes in Trash ('+data.trash.length+')? This cannot be undone.')))return;
+ if(persist(emptyTrash(data,true))){render();toast(tx('Papelera vaciada.','Trash emptied.'))}
 }
 function fileName(prefix,ext){return prefix+'-'+new Date().toISOString().slice(0,10)+'-'+crypto.randomUUID()+'.'+ext}
 async function sendFile(button,raw,prefix,ext,mime,title,status){
@@ -143,17 +176,18 @@ function openShare(note){
  actions.append(txt,json,btn(tx('Cerrar','Close'),closeDialog));content.append(label,status,actions);
 }
 function backupDialog(){
+ cleanExpired();
  showDialog(tx('Respaldo completo','Full backup'));
- content.append(node('p','',tx('Guardá todas tus notas, colores, fechas y preferencias en un JSON sin cifrar. Restaurar reemplaza todos los datos: guardá una copia de los actuales antes.','Save all notes, colors, dates and preferences in unencrypted JSON. Restoring replaces all data; export your current notes first.')));
- const status=statusEl(),actions=node('div','actions'),exp=btn(tx('Exportar respaldo JSON','Export JSON backup'),()=>{try{sendFile(exp,fullExport(data),'notepad-backup','json','application/json',tx('Respaldo de Notepad','Notepad backup'),status)}catch{status.textContent=tx('Archivo demasiado grande.','File too large.')}},'primary');
+ content.append(node('p','',tx('Guardá tus notas, papelera, colores, fechas y preferencias en un JSON sin cifrar. Restaurar reemplaza los datos; las notas de papelera de más de 90 días no se recuperan. Guardá una copia antes.','Save notes, Trash, colors, dates and preferences in unencrypted JSON. Restore replaces data; Trash entries older than 90 days are not recovered. Export your current notes first.')));
+ const status=statusEl(),actions=node('div','actions'),exp=btn(tx('Exportar respaldo JSON','Export JSON backup'),()=>{try{cleanExpired();sendFile(exp,fullExport(data),'notepad-backup','json','application/json',tx('Respaldo de Notepad','Notepad backup'),status)}catch{status.textContent=tx('Archivo demasiado grande.','File too large.')}},'primary');
  const [label,input]=field(tx('Restaurar respaldo JSON','Restore JSON backup'),'file');input.accept='.json,application/json';
  let request=0;
  input.onchange=async()=>{
   const file=input.files[0];input.value='';if(!file)return;const current=++request;
   try{if(file.size>MAX_BYTES)throw Error('tooLarge');const backup=parseExport(await file.text());if(!status.isConnected||!dlg.open||request!==current)return;
    if(backup.app!=='fabesa-notepad')throw Error('invalid');
-   if(!confirm(tx('¿Reemplazar TODAS las notas y preferencias con este respaldo ('+backup.data.notes.length+' notas)?','Replace ALL notes and preferences with this backup ('+backup.data.notes.length+' notes)?'))){status.textContent=tx('Restauración cancelada.','Restore cancelled.');return}
-   if(!currentStorage())throw Error('storage');data=restore(localStorage,backup,true);const url=new URL(location.href);url.searchParams.set('lang',data.language);history.replaceState(null,'',url);filter={query:'',color:'all',archive:false,sort:'updated'};$('#search').value='';closeDialog();toast(tx('Respaldo restaurado.','Backup restored.'))
+   if(!confirm(tx('¿Reemplazar TODAS las notas y preferencias con este respaldo ('+backup.data.notes.length+' notas y '+(backup.data.trash?.length??0)+' en papelera)?','Replace ALL notes and preferences with this backup ('+backup.data.notes.length+' notes and '+(backup.data.trash?.length??0)+' in Trash)?'))){status.textContent=tx('Restauración cancelada.','Restore cancelled.');return}
+   if(!currentStorage())throw Error('storage');data=restore(localStorage,backup,true);const url=new URL(location.href);url.searchParams.set('lang',data.language);history.replaceState(null,'',url);filter={query:'',color:'all',archive:false,trash:false,sort:'updated'};$('#search').value='';closeDialog();toast(tx('Respaldo restaurado.','Backup restored.'))
   }catch(err){if(status.isConnected&&request===current)status.textContent=err.message==='storage'?storageMessage(err):tx('Respaldo inválido o incompatible. No se cambió ningún dato.','Invalid or incompatible backup. No data changed.')}
  };
  actions.append(exp,btn(tx('Cerrar','Close'),closeDialog));content.append(label,status,actions);
@@ -188,14 +222,15 @@ function importDialog(){
    if(!selected.length&&input.files.length){status.textContent=tx('Esperá a que se lean los archivos.','Wait for the files to finish reading.');return}
    const notes=selected.length?selected:[{...textToNote(body.value),title:title.value.trim()}];
    if(!confirm(tx('¿Agregar '+notes.length+' nota(s) sin reemplazar otras?','Add '+notes.length+' note(s) without replacing existing notes?')))return;
-   if(!currentStorage())throw Error('storage');data=appendNotes(localStorage,data,notes,true);filter.archive=false;filter.query='';filter.color='all';$('#search').value='';closeDialog();toast(tx('Notas importadas como copias.','Notes imported as copies.'))
+   if(!currentStorage())throw Error('storage');data=appendNotes(localStorage,data,notes,true);filter.archive=false;filter.trash=false;filter.query='';filter.color='all';$('#search').value='';closeDialog();toast(tx('Notas importadas como copias.','Notes imported as copies.'))
   }catch(err){status.textContent=err.message==='storage'?storageMessage(err):tx('No se pudieron importar las notas. Revisá el contenido o el tamaño; no se cambió ningún dato.','Could not import notes. Check content or size; no data changed.')}
  },'primary');
  actions.append(imp,btn(tx('Cerrar','Close'),closeDialog));content.append(titleLabel,bodyLabel,fileLabel,preview,status,actions);
 }
 $('#new-note').onclick=createNote;
 $('#import-note').onclick=importDialog;$('#backups').onclick=backupDialog;
-$('#active-notes').onclick=()=>{filter.archive=false;render()};$('#archive-notes').onclick=()=>{filter.archive=true;render()};
+$('#active-notes').onclick=()=>{filter.trash=false;filter.archive=false;render()};$('#archive-notes').onclick=()=>{filter.trash=false;filter.archive=true;render()};
+$('#trash-notes').onclick=()=>{filter.trash=true;filter.query='';filter.color='all';$('#search').value='';render()};$('#empty-trash').onclick=emptyTrashDialog;
 $('#search').oninput=ev=>{filter.query=ev.target.value;render()};$('#sort').onchange=ev=>{filter.sort=ev.target.value;render()};
 $('#view-toggle').onclick=()=>{if(persist({...data,view:data.view==='grid'?'list':'grid'}))render()};
 for(const lang of ['es','en'])$('#lang-'+lang).onclick=()=>{if(persist({...data,language:lang})){const url=new URL(location.href);url.searchParams.set('lang',lang);history.replaceState(null,'',url);render()}};
@@ -203,6 +238,9 @@ window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast
 window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
 // Render the saved/default language immediately, before any optional native integration.
 render();
+window.addEventListener('focus',refreshExpired);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshExpired()});
+setInterval(refreshExpired,60*1000);
 // The native Capacitor plugin is absent on the website. It queues cold and
 // warm Android shares until the user has reviewed and saved or discarded them.
 let sharedPlugin=null;
@@ -217,7 +255,7 @@ async function pumpShared(){
   const item=await sharedPlugin.peek();
   if(!item?.pending||dlg.open)return;
   // Covers a WebView reload or an acknowledgement failure after a successful save.
-  if(data.notes.some(n=>n.id.toLowerCase()===String(item.id).toLowerCase())){
+  if(hasNoteId(data,String(item.id))){
    await sharedPlugin.acknowledge({id:item.id});shareAgain=true;return;
   }
   openSharedPreview(item);
@@ -249,7 +287,7 @@ function openSharedPreview(item){
     if(!persist(next)){status.textContent=tx('No se pudo guardar. Tu texto sigue aquí; podés copiarlo e intentar de nuevo.','Could not save. Your text remains here; copy it or retry.');return}
     saved=true;saveButton.disabled=true;title.readOnly=true;body.readOnly=true;discard.textContent=tx('Cerrar','Close');
     status.textContent=tx('Nota guardada.','Note saved.');
-    filter.archive=false;filter.query='';filter.color='all';$('#search').value='';
+    filter.archive=false;filter.trash=false;filter.query='';filter.color='all';$('#search').value='';
     await finish();toast(tx('Nota compartida guardada.','Shared note saved.'));
    }catch{status.textContent=tx('El texto está vacío, es inválido o supera el límite.','The text is empty, invalid or too large.')}
   },'primary');saveButton.disabled=loadError;
