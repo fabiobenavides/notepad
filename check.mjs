@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare} from './model.mjs';
+import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,RULED_KEY,readRuledEditor,writeRuledEditor} from './model.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let next=1;const make=()=>id(next++);
 const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
@@ -81,3 +81,21 @@ assert.equal(canUseServiceWorker({isNativePlatform:()=>true}),false);
 assert.equal(canUseServiceWorker({}),false);
 assert.equal(canUseServiceWorker({isNativePlatform:()=>{throw Error('bridge not ready')}}),false);
 console.log('PASS: absent, incomplete, throwing and rejecting native bridge; late listener retry and deduplication; service worker isolation.');
+
+// Ruled editor preference is local-only and never changes the v1 note schema.
+const displayStorage=memory();write(displayStorage,data);
+const originalRaw=displayStorage.getItem(KEY);
+assert.equal(readRuledEditor(displayStorage),false);
+assert.equal(writeRuledEditor(displayStorage,true),true);
+assert.equal(readRuledEditor(displayStorage),true);
+assert.equal(displayStorage.getItem(KEY),originalRaw);
+assert.equal(fullExport(read(displayStorage)),full);
+restore(displayStorage,parseExport(full),true);
+assert.equal(readRuledEditor(displayStorage),true);
+assert.equal(writeRuledEditor(displayStorage,false),false);
+assert.equal(readRuledEditor(displayStorage),false);
+displayStorage.setItem(RULED_KEY,'invalid');assert.equal(readRuledEditor(displayStorage),false);
+assert.throws(()=>writeRuledEditor(displayStorage,'true'),/invalid/);
+assert.throws(()=>writeRuledEditor(blocked,true),/storage/);
+assert.equal(readRuledEditor({getItem(){throw Error('blocked')}}),false);
+console.log('PASS: ruled editor preference, persistence, v1 backup compatibility and storage failure.');
