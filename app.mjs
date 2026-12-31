@@ -1,4 +1,4 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle,isRich,convertNoteFormat,APPEARANCE_KEY,readAppearance,writeAppearance,resolveTheme,DEFAULT_APPEARANCE} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle,isRich,convertNoteFormat,APPEARANCE_KEY,readAppearance,writeAppearance,resolveTheme,DEFAULT_APPEARANCE,NOTE_FORMAT_KEY,DEFAULT_NOTE_FORMAT,RULED_KEY,readDefaultNoteFormat,writeDefaultNoteFormat,newTextNote} from './model.mjs';
 import {renderRichDom,readRichDom} from './rich.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 import {localDateTimeValue,parseLocalReminder,reminderPlan,nativeReminderPlugin,createReminderSync} from './reminders.mjs';
@@ -25,7 +25,15 @@ function applyAppearance(){
 applyAppearance();
 if(systemTheme?.addEventListener)systemTheme.addEventListener('change',applyAppearance);
 else systemTheme?.addListener?.(applyAppearance);
-window.addEventListener('storage',ev=>{if(ev.key===APPEARANCE_KEY||ev.key===null){appearance=loadAppearance();applyAppearance()}});
+function refreshEditorSettings(){
+ const format=$('#default-note-format'),ruled=$('#default-ruled-lines');
+ if(format)format.value=readDefaultNoteFormat(localStorage);
+ if(ruled)ruled.value=readRuledEditor(localStorage)?'yes':'no';
+}
+window.addEventListener('storage',ev=>{
+ if(ev.key===APPEARANCE_KEY||ev.key===null){appearance=loadAppearance();applyAppearance()}
+ if(ev.key===NOTE_FORMAT_KEY||ev.key===RULED_KEY||ev.key===null)refreshEditorSettings();
+});
 const colorNames=()=>({paper:tx('Blanco','White'),sun:tx('Amarillo','Yellow'),rose:tx('Rosado','Pink'),mint:tx('Verde','Green'),sky:tx('Azul','Blue'),lavender:tx('Lavanda','Lavender'),sand:tx('Arena','Sand')});
 function toast(message){clearTimeout(toastTimer);text('#toast',message);toastTimer=setTimeout(()=>text('#toast',''),4500)}
 function storageMessage(err){return err?.message==='tooLarge'?tx('El espacio de datos es demasiado grande. Exportá un respaldo y liberá espacio.','The data is too large. Export a backup and free up space.'):tx('No se pudieron guardar los cambios. Tu copia anterior sigue intacta.','Could not save changes. Your previous copy is intact.')}
@@ -52,7 +60,8 @@ function locale(){
  text('#intro',tx('Capturá lo importante, a tu ritmo. Sin cuentas, anuncios ni distracciones.','Capture what matters, at your pace. No accounts, ads or distractions.'));
  text('#new-note',tx('+ Nueva nota','+ New note'));text('#new-checklist',tx('+ Nueva lista','+ New checklist'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));text('#trash-label',tx('Papelera','Trash'));text('#empty-trash',tx('Vaciar papelera','Empty trash'));
  text('#trash-info',tx('Las notas se eliminan definitivamente después de 90 días.','Notes are permanently deleted after 90 days.'));
- text('#color-label',tx('Colores','Colors'));text('#import-note',tx('Importar notas','Import notes'));text('#backups',tx('Respaldo completo','Full backup'));text('#settings',tx('Configuración','Settings'));
+ text('#color-label',tx('Colores','Colors'));text('#import-note',tx('Importar notas','Import notes'));text('#backups',tx('Respaldo completo','Full backup'));const settingsLabel=tx('Configuración','Settings');$('#settings').setAttribute('aria-label',settingsLabel);$('#settings').title=settingsLabel;
+ $('#language-nav').setAttribute('aria-label',tx('Idioma','Language'));text('#filters-title',tx('Filtros y herramientas','Filters & tools'));text('#jump-notes',tx('↑ Volver a notas','↑ Back to notes'));
  text('#search-label',tx('Buscar notas','Search notes'));$('#search').placeholder=tx('Título o contenido…','Title or content…');text('#sort-label',tx('Ordenar','Sort'));
  selectOptions($('#sort'),{updated:filter.trash?tx('Eliminadas recientemente','Recently deleted'):tx('Última edición','Last edited'),created:tx('Más recientes','Newest'),title:tx('Título A–Z','Title A–Z')},filter.sort);
  text('#privacy',tx('Los datos se guardan en este dispositivo. El navegador y el APK tienen espacios separados. Exportá respaldos antes de cambiar de dispositivo o desinstalar. Los archivos compartidos no están cifrados.','Data stays on this device. Browser and APK storage are separate. Export backups before switching devices or uninstalling. Shared files are unencrypted.'));
@@ -69,6 +78,8 @@ function render(){
  $('#active-notes').setAttribute('aria-pressed',String(!filter.trash&&!filter.archive));$('#archive-notes').setAttribute('aria-pressed',String(!filter.trash&&filter.archive));$('#trash-notes').setAttribute('aria-pressed',String(filter.trash));
  $('#colors').replaceChildren(...['all',...COLORS].map(c=>colorButton(c,filter.color,()=>{filter.color=c;render()})));
  text('#view-toggle',data.view==='grid'?tx('☰ Lista','☰ List'):tx('▦ Cuadrícula','▦ Grid'));
+ const applied=(filter.query.trim()?1:0)+(filter.color!=='all'?1:0);
+ text('#jump-filters',tx('Filtros','Filters')+(applied?' ('+applied+')':'')+' ↓');
  text('#list-title',filter.trash?tx('Papelera','Trash'):filter.archive?tx('Archivadas','Archived'):tx('Mis notas','My notes'));
  const entries=filter.trash?visibleTrash(data,filter,now):visibleNotes(data,filter).map(note=>({note}));text('#result-count',entries.length+' '+tx('notas','notes'));
  const host=$('#notes');host.className='notes '+data.view;host.replaceChildren();
@@ -107,7 +118,7 @@ function iconButton(icon,label,handler,cls=''){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',iconPaths[icon]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width',icon==='more'?3:2);path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);b.append(svg);return b;
 }
-function createNote(checklist=false){if(!cleanExpired())return;const n=(checklist?newChecklist:newNote)({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
+function createNote(checklist=false){if(!cleanExpired())return;const fields={color:filter.color==='all'?'paper':filter.color};const n=checklist?newChecklist(fields):newTextNote(fields,readDefaultNoteFormat(localStorage));if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
 function openEditor(id){
  const n=data.notes.find(x=>x.id===id);if(!n)return;
  const checklist=isChecklist(n),rich=isRich(n);let draftItems=checklist?n.items:[],draftCompletedLast=checklist?n.completedLast:false;
@@ -378,8 +389,21 @@ function settingsDialog(){
   catch{applyAppearance();status.classList.add('error');status.textContent=tx('No se pudieron guardar las preferencias. Se conserva la configuración anterior.','Could not save preferences. The previous settings are retained.')}
  }
  theme.onchange=()=>update({...appearance,theme:theme.value});size.onchange=()=>update({...appearance,fontSize:size.value});
- actions.append(btn(tx('Restablecer','Reset to defaults'),()=>update({...DEFAULT_APPEARANCE})),btn(tx('Cerrar','Close'),closeDialog,'primary'));
- content.append(themeLabel,sizeLabel,preview,node('p','',tx('Estas preferencias solo afectan la apariencia de este dispositivo; no modifican tus notas ni se incluyen en los respaldos.','These preferences only affect this device’s appearance; they do not change your notes or appear in backups.')),status,actions);
+ actions.append(btn(tx('Restablecer apariencia','Reset appearance'),()=>update({...DEFAULT_APPEARANCE})));
+ const formatLabel=node('label','',tx('Formato de notas nuevas','Default format for new notes')),format=node('select','');format.id='default-note-format';
+ selectOptions(format,{plain:tx('Texto plano','Plain text'),rich:tx('Texto enriquecido','Rich text')},readDefaultNoteFormat(localStorage));formatLabel.append(format);
+ const ruledLabel=node('label','',tx('Mostrar renglones por defecto','Show ruled lines by default')),ruled=node('select','');ruled.id='default-ruled-lines';
+ selectOptions(ruled,{no:tx('No','No'),yes:tx('Sí','Yes')},readRuledEditor(localStorage)?'yes':'no');ruledLabel.append(ruled);
+ const editorStatus=statusEl(),editorActions=node('div','actions');
+ function updateEditor(change){
+  try{change();editorStatus.classList.remove('error');editorStatus.textContent=tx('Preferencias del editor guardadas.','Editor preferences saved.')}
+  catch{editorStatus.classList.add('error');editorStatus.textContent=tx('No se pudo guardar todo. Se muestran las preferencias que quedaron guardadas.','Could not save everything. Showing the preferences actually saved.')}
+  refreshEditorSettings();
+ }
+ format.onchange=()=>updateEditor(()=>writeDefaultNoteFormat(localStorage,format.value));
+ ruled.onchange=()=>updateEditor(()=>writeRuledEditor(localStorage,ruled.value==='yes'));
+ editorActions.append(btn(tx('Restablecer editor','Reset editor'),()=>updateEditor(()=>{writeDefaultNoteFormat(localStorage,DEFAULT_NOTE_FORMAT);writeRuledEditor(localStorage,false)})),btn(tx('Cerrar','Close'),closeDialog,'primary'));
+ content.append(themeLabel,sizeLabel,preview,status,actions,node('h3','separator',tx('Editor','Editor')),formatLabel,ruledLabel,node('p','',tx('El formato se aplica solo a notas de texto nuevas. Los renglones se recuerdan también al cambiarlos dentro del editor. Estas preferencias son locales y no se incluyen en respaldos ni cambian notas existentes.','Format applies only to newly created text notes. Ruled lines are also remembered when changed inside the editor. These preferences are device-local, excluded from backups, and do not change existing notes.')),editorStatus,editorActions);
 }
 function backupDialog(){
  cleanExpired();
@@ -435,6 +459,8 @@ function importDialog(){
 }
 $('#new-note').onclick=()=>createNote();$('#new-checklist').onclick=()=>createNote(true);
 $('#import-note').onclick=importDialog;$('#backups').onclick=backupDialog;$('#settings').onclick=settingsDialog;
+function jumpTo(selector){const target=$(selector);target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
+$('#jump-filters').onclick=()=>jumpTo('#filters-title');$('#jump-notes').onclick=()=>jumpTo('#list-title');
 $('#active-notes').onclick=()=>{filter.trash=false;filter.archive=false;render()};$('#archive-notes').onclick=()=>{filter.trash=false;filter.archive=true;render()};
 $('#trash-notes').onclick=()=>{filter.trash=true;filter.query='';filter.color='all';$('#search').value='';render()};$('#empty-trash').onclick=emptyTrashDialog;
 $('#search').oninput=ev=>{filter.query=ev.target.value;render()};$('#sort').onchange=ev=>{filter.sort=ev.target.value;render()};
