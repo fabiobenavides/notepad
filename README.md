@@ -9,6 +9,7 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 ### Features
 
 - Create, edit and automatically save plain-text notes with an optional title in a full-screen editor. A compact icon toolbar keeps the writing area clear; color and additional actions open only when needed.
+- Optional ruled writing area: open More actions → Ruled lines in any note. The setting is off by default and remembered on this device, separate from the versioned backup; note content is unchanged.
 - Color-coded notes, search by title or content, pin important notes, sort by title/creation/edit date, choose list or grid, archive/unarchive and explicitly delete.
 - Share a note as plain text (copy/paste, device share sheet when available), TXT or app-specific individual JSON.
 - Import individual Notepad JSON, preserving color, text, dates and status in a fresh independent copy. Import pasted text or several UTF-8 text files at once.
@@ -60,6 +61,7 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 ### Funciones
 
 - Crear, editar y guardar automáticamente notas de texto con título opcional en un editor de pantalla completa. La barra de íconos compacta maximiza el espacio de escritura; la paleta de colores y las demás acciones aparecen solo al solicitarlas.
+- Área de escritura con renglones opcionales: abrir Más acciones → Renglones en cualquier nota. Desactivada por defecto; se recuerda en este dispositivo por separado del respaldo versionado, sin modificar el contenido.
 - Colores, búsqueda por título o contenido, fijar notas importantes, ordenar por título/creación/edición, vista de lista o cuadrícula, archivar/desarchivar y eliminar con confirmación.
 - Compartir una nota como texto (copiar/pegar, menú de compartir cuando esté disponible), TXT o JSON individual.
 - Importar JSON individual de Notepad, conservando color, texto, fechas y estado como copia independiente. Importar texto pegado o varios archivos UTF-8 a la vez.
