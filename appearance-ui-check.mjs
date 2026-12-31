@@ -1,7 +1,7 @@
 
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {KEY,blank,newNote,write,read,APPEARANCE_KEY,readAppearance,DEFAULT_APPEARANCE} from './model.mjs';
+import {KEY,blank,newNote,write,read,APPEARANCE_KEY,readAppearance,DEFAULT_APPEARANCE,NOTE_FORMAT_KEY,RULED_KEY,readDefaultNoteFormat,readRuledEditor} from './model.mjs';
 
 // Small DOM/event fixture exercising app.mjs' actual settings handlers.
 // It checks wiring and persistence, not browser layout or Android rendering.
@@ -25,6 +25,8 @@ class Element {
  setAttribute(key,value){this.attributes[key]=String(value)}
  addEventListener(name,fn){(this.listeners[name]??=[]).push(fn)}
  emit(name,event={}){for(const fn of this.listeners[name]??[])fn(event)}
+ focus(){this.focused=true}
+ scrollIntoView(){this.scrolled=true}
  showModal(){this.open=true}
  close(){this.open=false;this.emit('close')}
 }
@@ -52,7 +54,10 @@ try{
  for(const [key,value] of Object.entries(injected))Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});
  await import('./app.mjs');
  assert.equal(root.dataset.theme,'dark');assert.equal(root.dataset.writingSize,'medium');assert.equal(meta.content,'#142825');
- assert.equal(byId.settings.textContent,'Configuración');
+ assert.equal(byId.settings.attributes['aria-label'],'Configuración');
+ byId['jump-filters'].onclick();assert.ok(byId['filters-title'].focused&&byId['filters-title'].scrolled);
+ byId['jump-notes'].onclick();assert.ok(byId['list-title'].focused&&byId['list-title'].scrolled);
+ byId.search.value='Existing';byId.search.oninput({target:byId.search});assert.match(byId['jump-filters'].textContent,/\(1\)/);assert.equal(byId.notes.children.length,1);
  byId.settings.onclick();
  const theme=documentFixture.querySelector('#appearance-theme'),size=documentFixture.querySelector('#appearance-size');
  assert.equal(theme.value,'system');assert.equal(size.value,'medium');
@@ -72,11 +77,22 @@ try{
  storage.setItem(APPEARANCE_KEY,JSON.stringify({theme:'dark',fontSize:'small'}));
  for(const fn of events.storage)fn({key:APPEARANCE_KEY});
  assert.equal(theme.value,'dark');assert.equal(size.value,'small');assert.equal(root.dataset.writingSize,'small');
- const reset=byId['dialog-content'].children.flatMap(x=>x.children).find(x=>x.textContent==='Restablecer');
+ const reset=byId['dialog-content'].children.flatMap(x=>x.children).find(x=>x.textContent==='Restablecer apariencia');
  assert.ok(reset);reset.onclick();assert.deepEqual(readAppearance(storage),DEFAULT_APPEARANCE);assert.equal(root.dataset.writingSize,'medium');
+ const format=documentFixture.querySelector('#default-note-format'),ruled=documentFixture.querySelector('#default-ruled-lines');
+ assert.equal(format.value,'plain');assert.equal(ruled.value,'no');
+ format.value='rich';format.onchange();ruled.value='yes';ruled.onchange();
+ assert.equal(readDefaultNoteFormat(storage),'rich');assert.ok(readRuledEditor(storage));
+ storage.setItem=(key,value)=>{if(key===NOTE_FORMAT_KEY||key===RULED_KEY)throw Error('quota');setItem(key,value)};
+ format.value='plain';format.onchange();ruled.value='no';ruled.onchange();
+ assert.equal(format.value,'rich');assert.equal(ruled.value,'yes');
+ storage.setItem=setItem;storage.setItem(RULED_KEY,'false');
+ for(const fn of events.storage)fn({key:RULED_KEY});assert.equal(ruled.value,'no');
+ const resetEditor=byId['dialog-content'].children.flatMap(x=>x.children).find(x=>x.textContent==='Restablecer editor');
+ assert.ok(resetEditor);resetEditor.onclick();assert.equal(readDefaultNoteFormat(storage),'plain');assert.equal(readRuledEditor(storage),false);
  assert.equal(storage.getItem(KEY),snapshot);assert.deepEqual(read(storage).notes,[existing]);
- byId.dialog.close();byId['lang-en'].onclick();assert.equal(byId.settings.textContent,'Settings');
- byId.settings.onclick();assert.equal(documentFixture.querySelector('#appearance-theme').children[0].textContent,'Automatic (system)');
+ byId.dialog.close();byId['lang-en'].onclick();assert.equal(byId.settings.attributes['aria-label'],'Settings');
+ byId.settings.onclick();assert.equal(documentFixture.querySelector('#appearance-theme').children[0].textContent,'Automatic (system)');assert.equal(documentFixture.querySelector('#default-note-format').children[0].textContent,'Plain text');
  byId.dialog.close();
  console.log('PASS: settings UI handlers, system theme events, preview preferences, storage failure, reset, cross-tab synchronization, EN/ES and unchanged notes (DOM fixture).');
 }finally{

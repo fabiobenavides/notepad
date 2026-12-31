@@ -3,6 +3,11 @@ export const KEY='fabesa-notepad-v1';
 export const RULED_KEY='fabesa-notepad-ruled-editor';
 export function readRuledEditor(storage){try{return storage.getItem(RULED_KEY)==='true'}catch{return false}}
 export function writeRuledEditor(storage,enabled){if(typeof enabled!=='boolean')throw Error('invalid');try{storage.setItem(RULED_KEY,String(enabled))}catch{throw Error('storage')}return enabled}
+// Default format affects only newly created text notes, not imported or existing notes.
+export const NOTE_FORMAT_KEY='fabesa-notepad-default-note-format';
+export const DEFAULT_NOTE_FORMAT='plain';
+export function readDefaultNoteFormat(storage){try{return storage.getItem(NOTE_FORMAT_KEY)==='rich'?'rich':DEFAULT_NOTE_FORMAT}catch{return DEFAULT_NOTE_FORMAT}}
+export function writeDefaultNoteFormat(storage,format){if(!['plain','rich'].includes(format))throw Error('invalid');try{storage.setItem(NOTE_FORMAT_KEY,format)}catch{throw Error('storage')}return format}
 // Appearance belongs to this device, never to the note/backup schema.
 export const APPEARANCE_KEY='fabesa-notepad-appearance';
 export const THEMES=Object.freeze(['system','light','dark']);
@@ -155,6 +160,11 @@ export function write(storage,data){
 }
 export function newNote(fields={},makeId=()=>crypto.randomUUID(),now=Date.now()){
  return validateNote({id:makeId(),title:fields.title??'',body:fields.body??'',color:fields.color??'paper',pinned:false,archived:false,createdAt:now,updatedAt:now});
+}
+export function newTextNote(fields={},format=DEFAULT_NOTE_FORMAT,makeId=()=>crypto.randomUUID(),now=Date.now()){
+ if(!['plain','rich'].includes(format))fail();
+ const note=newNote(fields,makeId,now);
+ return format==='rich'?validateNote({...note,body:'',type:'rich',blocks:richBlocksFromText(note.body)}):note;
 }
 export function newChecklist(fields={},makeId=()=>crypto.randomUUID(),now=Date.now()){
  return validateNote({...newNote({title:fields.title,color:fields.color},makeId,now),type:'checklist',items:[],completedLast:false});

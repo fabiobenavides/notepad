@@ -11,20 +11,26 @@
  <title>Notepad · Fabesa</title>
 </head>
 <body>
- <header class="top"><div class="shell top-inner"><a href="./" class="brand"><img src="./icon-192.png" alt=""><span>notepad<span class="brand-dot">.</span></span></a><nav aria-label="Language" class="languages"><button id="lang-es" type="button">ES</button><button id="lang-en" type="button">EN</button></nav></div></header>
+ <header class="top"><div class="shell top-inner"><a href="./" class="brand"><img src="./icon-192.png" alt=""><span>notepad<span class="brand-dot">.</span></span></a><div class="header-tools"><nav id="language-nav" aria-label="Language" class="languages"><button id="lang-es" type="button" lang="es" aria-label="Español">ES</button><button id="lang-en" type="button" lang="en" aria-label="English">EN</button></nav><button type="button" id="settings" class="header-settings" aria-haspopup="dialog" aria-controls="dialog" aria-label="Configuración"><span aria-hidden="true">⚙</span></button></div></div></header>
  <main class="shell">
-  <section class="hero"><div><p class="eyebrow" id="eyebrow"></p><h1 id="heading"></h1><p id="intro"></p></div><div class="hero-actions"><button id="new-note" class="primary" type="button"></button><button id="new-checklist" type="button"></button></div></section>
   <div id="storage-warning" role="alert" hidden></div>
   <section class="workspace" aria-label="Notepad">
-   <aside class="sidebar">
+   <section class="list-area" id="collection" aria-labelledby="list-title">
+    <div class="quick-actions"><button id="new-note" class="primary" type="button"></button><button id="new-checklist" type="button"></button></div>
+    <div class="list-heading"><div class="list-summary"><h1 id="list-title" tabindex="-1"></h1><span id="result-count"></span></div><button type="button" id="jump-filters" aria-controls="filters-panel"></button></div>
+    <div id="trash-info" class="trash-info" hidden></div><button type="button" id="empty-trash" class="danger" hidden></button><div id="notes" class="notes"></div><div id="empty" class="empty" hidden></div>
+   </section>
+   <section class="sidebar filters-panel" id="filters-panel" aria-labelledby="filters-title">
+    <div class="filters-heading"><h2 id="filters-title" tabindex="-1"></h2><button id="jump-notes" type="button" aria-controls="collection"></button></div>
+    <div class="toolbar"><label class="search"><span id="search-label"></span><input type="search" id="search" autocomplete="off"></label><div class="toolbar-controls"><label><span id="sort-label"></span><select id="sort"></select></label><button id="view-toggle" type="button"></button></div></div>
     <div class="section-label" id="collection-label"></div>
-    <button type="button" id="active-notes" class="nav-item"><span id="active-label"></span><span id="active-count" class="count"></span></button>
+    <div class="collection-actions"><button type="button" id="active-notes" class="nav-item"><span id="active-label"></span><span id="active-count" class="count"></span></button>
     <button type="button" id="archive-notes" class="nav-item"><span id="archive-label"></span><span id="archive-count" class="count"></span></button>
-    <button type="button" id="trash-notes" class="nav-item"><span id="trash-label"></span><span id="trash-count" class="count"></span></button>
+    <button type="button" id="trash-notes" class="nav-item"><span id="trash-label"></span><span id="trash-count" class="count"></span></button></div>
     <div class="section-label" id="color-label"></div><div id="colors" class="color-filters"></div>
-    <div class="sidebar-actions"><button type="button" id="import-note"></button><button type="button" id="backups"></button><button type="button" id="settings" aria-haspopup="dialog"></button></div>
-   </aside>
-   <section class="list-area"><div class="toolbar"><label class="search"><span id="search-label"></span><input type="search" id="search" autocomplete="off"></label><div class="toolbar-controls"><label><span id="sort-label"></span><select id="sort"></select></label><button id="view-toggle" type="button"></button></div></div><div class="list-heading"><h2 id="list-title"></h2><span id="result-count"></span></div><div id="trash-info" class="trash-info" hidden></div><button type="button" id="empty-trash" class="danger" hidden></button><div id="notes" class="notes"></div><div id="empty" class="empty" hidden></div></section>
+    <div class="sidebar-actions"><button type="button" id="import-note"></button><button type="button" id="backups"></button></div>
+   </section>
+   <section class="about"><p class="eyebrow" id="eyebrow"></p><h2 id="heading"></h2><p id="intro"></p></section>
   </section>
   <footer id="privacy"></footer>
  </main>
