@@ -12,7 +12,7 @@ const android = join(here, 'android');
 const nativePublic = join(android, 'app', 'src', 'main', 'assets', 'public');
 const apk = join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 // Only runtime files are copied, never the entire checkout or local data.
-const assets = ['index.html','app.mjs','model.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
+const assets = ['index.html','app.mjs','model.mjs','rich.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
 
 function run(command, args, cwd=here) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
