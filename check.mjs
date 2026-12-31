@@ -240,3 +240,62 @@ const styleFixture=docFixture.createElement('span');styleFixture.style={fontWeig
 assert.deepEqual(readRichDom(rootFixture),[{kind:'paragraph',runs:[{text:'Styled',marks:15}]}]);
 rootFixture.replaceChildren();assert.deepEqual(readRichDom(rootFixture),richBlocksFromText(''));
 console.log('PASS: rich text conversion, marks, safe DOM serialization, lists, search, plain export, backups v1–v4, Trash, validation and storage failure.');
+
+import {readFileSync} from 'node:fs';
+import {APPEARANCE_KEY,DEFAULT_APPEARANCE,THEMES,WRITING_SIZES,readAppearance,writeAppearance,resolveTheme} from './model.mjs';
+const appearanceStore=memory();
+assert.deepEqual(readAppearance(appearanceStore),DEFAULT_APPEARANCE);
+assert.notEqual(readAppearance(appearanceStore),DEFAULT_APPEARANCE);
+for(const theme of THEMES)for(const fontSize of WRITING_SIZES){
+ const preferences={theme,fontSize};
+ assert.deepEqual(writeAppearance(appearanceStore,preferences),preferences);
+ assert.deepEqual(readAppearance(appearanceStore),preferences);
+ assert.deepEqual(JSON.parse(appearanceStore.getItem(APPEARANCE_KEY)),preferences);
+}
+const savedAppearance=readAppearance(appearanceStore);
+for(const invalid of [null,[],{}, {theme:'other',fontSize:'medium'}, {theme:'dark',fontSize:'huge'}, {theme:'dark',fontSize:'medium',extra:true}]){
+ assert.throws(()=>writeAppearance(appearanceStore,invalid),/invalid/);
+ assert.deepEqual(readAppearance(appearanceStore),savedAppearance);
+}
+for(const invalid of ['no JSON','null','[]','{"theme":"bad","fontSize":"medium"}','{"theme":"dark","fontSize":"medium","extra":true}']){
+ appearanceStore.setItem(APPEARANCE_KEY,invalid);assert.deepEqual(readAppearance(appearanceStore),DEFAULT_APPEARANCE);
+}
+assert.deepEqual(readAppearance({getItem(){throw Error('blocked')}}),DEFAULT_APPEARANCE);
+writeAppearance(appearanceStore,savedAppearance);
+assert.throws(()=>writeAppearance({...appearanceStore,setItem(){throw Error('quota')}},{theme:'light',fontSize:'large'}),/storage/);
+assert.deepEqual(readAppearance(appearanceStore),savedAppearance);
+assert.equal(resolveTheme('system',true),'dark');assert.equal(resolveTheme('system',false),'light');
+assert.equal(resolveTheme('dark',false),'dark');assert.equal(resolveTheme('light',true),'light');
+assert.equal(resolveTheme('unknown',true),'light');
+write(appearanceStore,richEdited);const appearanceBackup=fullExport(read(appearanceStore));const beforeAppearance=appearanceStore.getItem(KEY);
+writeAppearance(appearanceStore,{theme:'dark',fontSize:'extra-large'});
+assert.equal(appearanceStore.getItem(KEY),beforeAppearance);assert.equal(fullExport(read(appearanceStore)),appearanceBackup);
+assert.equal(parseExport(appearanceBackup).version,4);assert.ok(!appearanceBackup.includes(APPEARANCE_KEY));
+restore(appearanceStore,parseExport(appearanceBackup),true,at);
+assert.deepEqual(readAppearance(appearanceStore),{theme:'dark',fontSize:'extra-large'});
+// Check normal text contrast on both theme backgrounds and on all seven note colors.
+const stylesheet=readFileSync(new URL('./style.css',import.meta.url),'utf8');
+const readTokens=rule=>Object.fromEntries([...rule.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6}|#[0-9a-f]{3})(?=;|\s*})/gi)].map(([,key,value])=>[key,value]));
+const lightTokens=readTokens(stylesheet.match(/:root\{[^}]+\}/)[0]);
+const darkTokens={...lightTokens,...readTokens(stylesheet.match(/:root\[data-theme=dark\]\s*\{[^}]+\}/)[0])};
+function luma(hex){
+ const h=hex.slice(1);const rgb=(h.length===3?[...h].map(x=>x+x):h.match(/../g)).map(x=>parseInt(x,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+ return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+}
+for(const [theme,tokens] of [['light',lightTokens],['dark',darkTokens]]){
+ const assertContrast=(fg,bg,min=4.5)=>{
+  assert.ok(tokens[fg]&&tokens[bg],`${theme} missing ${fg}/${bg}`);
+  const a=luma(tokens[fg]),b=luma(tokens[bg]);const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  assert.ok(ratio>=min,`${theme} ${fg}/${bg}: ${ratio.toFixed(2)} below ${min}`);
+ };
+ for(const fg of ['ink','muted','heading','accent'])for(const bg of ['page','paper'])assertContrast(fg,bg);
+ for(const noteColor of ['paper','sun','rose','mint','sky','lavender','sand']){
+  for(const fg of ['ink','card-preview','card-meta','card-accent'])assertContrast(fg,'note-'+noteColor);
+ }
+ assertContrast('primary-ink','accent');assertContrast('primary-ink','accent-hover');assertContrast('active-ink','active-bg');
+ assertContrast('ink','selected-bg');assertContrast('error','error-bg');assertContrast('error','paper');
+ assertContrast('focus','paper',3);assertContrast('focus','page',3);
+}
+console.log('PASS: appearance defaults, 12 valid preference combinations, invalid storage, quota failure, theme resolution, backup isolation and contrast of both palettes.');
+
+await import('./appearance-ui-check.mjs');

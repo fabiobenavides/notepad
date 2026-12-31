@@ -3,6 +3,29 @@ export const KEY='fabesa-notepad-v1';
 export const RULED_KEY='fabesa-notepad-ruled-editor';
 export function readRuledEditor(storage){try{return storage.getItem(RULED_KEY)==='true'}catch{return false}}
 export function writeRuledEditor(storage,enabled){if(typeof enabled!=='boolean')throw Error('invalid');try{storage.setItem(RULED_KEY,String(enabled))}catch{throw Error('storage')}return enabled}
+// Appearance belongs to this device, never to the note/backup schema.
+export const APPEARANCE_KEY='fabesa-notepad-appearance';
+export const THEMES=Object.freeze(['system','light','dark']);
+export const WRITING_SIZES=Object.freeze(['small','medium','large','extra-large']);
+export const DEFAULT_APPEARANCE=Object.freeze({theme:'system',fontSize:'medium'});
+function validateAppearance(prefs){
+ if(!prefs||typeof prefs!=='object'||Array.isArray(prefs)||Object.keys(prefs).length!==2||
+    !Object.hasOwn(prefs,'theme')||!Object.hasOwn(prefs,'fontSize')||
+    !THEMES.includes(prefs.theme)||!WRITING_SIZES.includes(prefs.fontSize))throw Error('invalid');
+ return {theme:prefs.theme,fontSize:prefs.fontSize};
+}
+export function readAppearance(storage){
+ try{const raw=storage.getItem(APPEARANCE_KEY);return raw===null?{...DEFAULT_APPEARANCE}:validateAppearance(JSON.parse(raw))}
+ catch{return {...DEFAULT_APPEARANCE}}
+}
+export function writeAppearance(storage,prefs){
+ const valid=validateAppearance(prefs);
+ try{storage.setItem(APPEARANCE_KEY,JSON.stringify(valid))}catch{throw Error('storage')}
+ return valid;
+}
+export function resolveTheme(theme,systemDark){
+ return theme==='dark'||(theme==='system'&&systemDark===true)?'dark':'light';
+}
 export const TRASH_RETENTION_MS=90*24*60*60*1000;
 export const MAX_BYTES=5*1024*1024,MAX_TEXT=200000,MAX_TITLE=200,MAX_NOTES=3000;
 export const MAX_CHECKLIST_ITEMS=1000,MAX_ITEM_TEXT=1000;
