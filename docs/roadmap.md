@@ -26,8 +26,9 @@ Our goal is a bilingual, lightweight personal notebook that works offline, witho
 | N10 | Appearance | Priority 3 | Light/dark/system theme, adjustable writing font size, readable contrast and accessible controls. Preserve note colors where appropriate. |
 | N11 | Local reminders | Priority 4 | Optional date and time (later explore recurrence), edit/cancel, notification permission handled gracefully. Android notifications should work when the app is closed, subject to OS limitations; web must describe its limitations. Do not send note content to a server. |
 | N12 | Widgets / quick capture | Later evaluation | Native Android widget/shortcut feasibility; quick opening or create-note action; do not expose private note content on lock/home screen by default. |
+| N13 | Recognize full backups in note import | Proposed; usability improvement | Detect a valid full Notepad JSON backup selected in Import notes and explain that it belongs in Full backup → Restore JSON backup. Offer navigation to the restore flow; never restore automatically or overwrite current notes without explicit confirmation. Keep TXT and single-note JSON import unchanged. Test previous-version backups, invalid files, cancellation and ES/EN labels. |
 
-Statuses reflect the repository and discussions as of 29 December 2026 (Costa Rica). N07–N12 are **proposed**, not shipped or committed to a release. Widgets are a possible enhancement; they are not assumed to exist in the reference app. No automatic account sync, private cloud-backup access, ads, calls, location tracking, passwords/security claims, or AI features are implied. Do not uninstall the original app until migration is verified.
+Statuses reflect the repository and discussions as of 29 December 2026 (Costa Rica). N07–N13 are **proposed**, not shipped or committed to a release. Widgets are a possible enhancement; they are not assumed to exist in the reference app. No automatic account sync, private cloud-backup access, ads, calls, location tracking, passwords/security claims, or AI features are implied. Do not uninstall the original app until migration is verified.
 
 ### Engineering and release checklist
 
@@ -62,8 +63,9 @@ El objetivo es un bloc personal bilingüe, liviano y sin conexión, sin anuncios
 | N10 | Apariencia | Prioridad 3 | Tema claro/oscuro/sistema, tamaño de letra ajustable, contraste y controles accesibles. Conservar colores de nota donde aplique. |
 | N11 | Recordatorios locales | Prioridad 4 | Fecha y hora opcionales (evaluar recurrencia después), editar/cancelar, gestionar permiso de notificaciones. Android debería notificar con la app cerrada según restricciones del SO; explicar diferencias web. No enviar contenido a servidores. |
 | N12 | Widgets / captura rápida | Evaluación posterior | Evaluar widget/atajo nativo Android, apertura rápida o creación de nota; no mostrar contenido privado en pantalla de bloqueo/inicio por defecto. |
+| N13 | Detectar respaldos completos al importar notas | Propuesto; mejora de usabilidad | Detectar un respaldo JSON completo válido seleccionado en Importar notas e indicar que corresponde a Respaldo completo → Restaurar respaldo JSON. Ofrecer acceso al flujo de restauración sin restaurar automáticamente ni reemplazar notas sin confirmación explícita. Mantener la importación TXT y JSON individual. Probar respaldos de versiones anteriores, archivos inválidos, cancelación y etiquetas ES/EN. |
 
-Estados fechados al 29 de diciembre de 2026 (Costa Rica). N07–N12 son **propuestas**, no funcionalidades publicadas ni compromisos de fecha. Los widgets son una mejora posible; no se asume que existan en la referencia. No se plantea sincronización automática, acceso a respaldos privados, anuncios, llamadas, ubicación, promesas de seguridad/contraseñas ni funciones de IA. No desinstalar la aplicación original hasta verificar la migración.
+Estados fechados al 29 de diciembre de 2026 (Costa Rica). N07–N13 son **propuestas**, no funcionalidades publicadas ni compromisos de fecha. Los widgets son una mejora posible; no se asume que existan en la referencia. No se plantea sincronización automática, acceso a respaldos privados, anuncios, llamadas, ubicación, promesas de seguridad/contraseñas ni funciones de IA. No desinstalar la aplicación original hasta verificar la migración.
 
 ### Checklist de ingeniería y entrega
 
