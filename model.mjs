@@ -79,10 +79,12 @@ export function validateChecklistItems(items){
  }
  if(length>MAX_TEXT)fail('tooLarge');return items;
 }
-export function validateNote(note,allowChecklist=true,allowRich=true){
+export function validateNote(note,allowChecklist=true,allowRich=true,allowReminder=true){
  const checklist=isChecklist(note),rich=isRich(note);
  if((checklist&&!allowChecklist)||(rich&&!allowRich))fail();
- shape(note,checklist?[...NOTE_KEYS,'type','items','completedLast']:rich?[...NOTE_KEYS,'type','blocks']:NOTE_KEYS);
+ const keys=checklist?[...NOTE_KEYS,'type','items','completedLast']:rich?[...NOTE_KEYS,'type','blocks']:[...NOTE_KEYS];
+ if(Object.hasOwn(note??{},'reminderAt')){if(!allowReminder)fail();time(note.reminderAt);if(note.reminderAt===0)fail();keys.push('reminderAt')}
+ shape(note,keys);
  if(rich){if(note.body!=='')fail();validateRichBlocks(note.blocks)}
  if(checklist){if(note.body!==''||typeof note.completedLast!=='boolean')fail();validateChecklistItems(note.items)}
  if(typeof note.id!=='string'||!uuid.test(note.id))fail();
@@ -91,19 +93,19 @@ export function validateNote(note,allowChecklist=true,allowRich=true){
  time(note.createdAt);time(note.updatedAt);if(note.updatedAt<note.createdAt)fail();
  return note;
 }
-function validateNotes(data,legacy=false,allowChecklist=true,allowRich=true){
+function validateNotes(data,legacy=false,allowChecklist=true,allowRich=true,allowReminder=true){
  shape(data,legacy?['language','view','notes']:['language','view','notes','trash']);
  if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||(!legacy&&!Array.isArray(data.trash)))fail();
  const trash=legacy?[]:data.trash;
  if(data.notes.length+trash.length>MAX_NOTES)fail();
  const ids=new Set();
- function check(note){validateNote(note,allowChecklist,allowRich);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+ function check(note){validateNote(note,allowChecklist,allowRich,allowReminder);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
  for(const note of data.notes)check(note);
  for(const entry of trash){shape(entry,['note','deletedAt']);time(entry.deletedAt);if(entry.deletedAt>8640000000000000-TRASH_RETENTION_MS)fail();check(entry.note)}
  return data;
 }
 export function validateState(data){return validateNotes(data)}
-function migrateLegacy(data){validateNotes(data,true,false,false);return {...data,trash:[]}}
+function migrateLegacy(data){validateNotes(data,true,false,false,false);return {...data,trash:[]}}
 export function read(storage){
  const saved=storage.getItem(KEY);
  if(saved===null)return blank();
@@ -182,8 +184,11 @@ const noteSortText=n=>n.title||(isChecklist(n)?noteDisplayTitle(n):noteContent(n
 export function changeNote(data,id,changes,now=Date.now()){
  const note=data.notes.find(x=>x.id===id);if(!note)fail();
  const allowed=isChecklist(note)?['title','color','pinned','archived','items','completedLast']:isRich(note)?['title','blocks','color','pinned','archived']:['title','body','color','pinned','archived'];
+ allowed.push('reminderAt');
  if(Object.keys(changes).some(k=>!allowed.includes(k)))fail();
- return {...data,notes:data.notes.map(n=>n.id===id?validateNote({...n,...changes,updatedAt:Math.max(now,n.updatedAt)}):n)};
+ const updated={...note,...changes,updatedAt:Math.max(now,note.updatedAt)};
+ if(Object.hasOwn(changes,'reminderAt')&&changes.reminderAt===null)delete updated.reminderAt;
+ return {...data,notes:data.notes.map(n=>n.id===id?validateNote(updated):n)};
 }
 export function convertNoteFormat(data,id,rich,now=Date.now()){
  validateState(data);time(now);if(typeof rich!=='boolean')fail();
@@ -201,14 +206,14 @@ export function visibleNotes(data,{query='',color='all',archive=false,sort='upda
  .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(noteSortText(a)).localeCompare(normalize(noteSortText(b))):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
 }
 const FULL='fabesa-notepad',SINGLE='fabesa-notepad-note';
-export function fullExport(data){return encode({app:FULL,version:4,data:validateState(data)})}
-export function noteExport(note){return encode({app:SINGLE,version:isRich(note)?3:isChecklist(note)?2:1,note:validateNote(note)})}
+export function fullExport(data){validateState(data);return encode({app:FULL,version:[...data.notes,...data.trash.map(e=>e.note)].some(n=>Object.hasOwn(n,'reminderAt'))?5:4,data})}
+export function noteExport(note){return encode({app:SINGLE,version:Object.hasOwn(note,'reminderAt')?4:isRich(note)?3:isChecklist(note)?2:1,note:validateNote(note)})}
 function encode(value){const raw=JSON.stringify(value,null,2);if(bytes(raw)>MAX_BYTES)fail('tooLarge');return raw}
 export function parseExport(raw){
  if(typeof raw!=='string'||bytes(raw)>MAX_BYTES)fail('tooLarge');
  let v;try{v=JSON.parse(raw)}catch{fail()}
- if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false,false);else if(v.version===2)validateNotes(v.data,false,false,false);else if(v.version===3)validateNotes(v.data,false,true,false);else if(v.version===4)validateState(v.data);else fail()}
- else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note,true,false);else if(v.version===3&&isRich(v.note))validateNote(v.note);else fail()}
+ if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false,false,false);else if(v.version===2)validateNotes(v.data,false,false,false,false);else if(v.version===3)validateNotes(v.data,false,true,false,false);else if(v.version===4)validateNotes(v.data,false,true,true,false);else if(v.version===5)validateState(v.data);else fail()}
+ else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false,false,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note,true,false,false);else if(v.version===3&&isRich(v.note))validateNote(v.note,true,true,false);else if(v.version===4&&Object.hasOwn(v.note??{},'reminderAt'))validateNote(v.note);else fail()}
  else fail();
  return v;
 }
@@ -225,7 +230,7 @@ export function appendNotes(storage,data,notes,confirmed,makeId=()=>crypto.rando
  if(confirmed!==true)return false;
  validateState(data);if(!Array.isArray(notes)||notes.length<1||data.notes.length+data.trash.length+notes.length>MAX_NOTES)fail();
  const used=new Set([...data.notes,...data.trash.map(e=>e.note),...notes].map(n=>validateNote(n).id.toLowerCase()));
- const copies=notes.map(n=>({...n,id:makeUnique(used,makeId)}));
+ const copies=notes.map(n=>{const {reminderAt,...copy}=n;return {...copy,id:makeUnique(used,makeId)}}); // Copies never silently duplicate alarms.
  return write(storage,{...data,notes:[...copies,...data.notes]});
 }
 export function importNote(storage,data,backup,confirmed,makeId=()=>crypto.randomUUID()){

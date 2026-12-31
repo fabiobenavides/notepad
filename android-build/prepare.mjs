@@ -12,7 +12,7 @@ const android = join(here, 'android');
 const nativePublic = join(android, 'app', 'src', 'main', 'assets', 'public');
 const apk = join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 // Only runtime files are copied, never the entire checkout or local data.
-const assets = ['index.html','app.mjs','model.mjs','rich.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
+const assets = ['index.html','app.mjs','model.mjs','rich.mjs','reminders.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
 
 function run(command, args, cwd=here) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -64,8 +64,24 @@ function shareTarget() {
     manifest = manifest.replace(activity, block => block.replace('</activity>', filter + '\n        </activity>'));
     writeFileSync(manifestPath, manifest);
   }
+  const receiver = [
+    '        <receiver android:name=".NoteReminderReceiver" android:exported="false">',
+    '            <intent-filter>',
+    '                <action android:name="android.intent.action.BOOT_COMPLETED" />',
+    '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />',
+    '            </intent-filter>',
+    '        </receiver>'
+  ].join('\n');
+  if (!manifest.includes('android:name=".NoteReminderReceiver"')) {
+    assert.match(manifest, /<\/application>/);
+    manifest = manifest.replace('</application>', receiver + '\n    </application>');
+  }
+  for (const permission of ['android.permission.POST_NOTIFICATIONS','android.permission.RECEIVE_BOOT_COMPLETED']) {
+    if (!manifest.includes('android:name="' + permission + '"')) manifest=manifest.replace('</manifest>', '    <uses-permission android:name="' + permission + '" />\n</manifest>');
+  }
+  writeFileSync(manifestPath, manifest);
   mkdirSync(java, { recursive: true });
-  for (const name of ['MainActivity.java', 'SharedNotePlugin.java']) {
+  for (const name of ['MainActivity.java', 'SharedNotePlugin.java','NoteReminderReceiver.java','NoteRemindersPlugin.java']) {
     copyFileSync(join(here, 'native', name), join(java, name));
   }
 }
