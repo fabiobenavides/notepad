@@ -1,6 +1,7 @@
 import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle,isRich,convertNoteFormat,APPEARANCE_KEY,readAppearance,writeAppearance,resolveTheme,DEFAULT_APPEARANCE} from './model.mjs';
 import {renderRichDom,readRichDom} from './rich.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
+import {localDateTimeValue,parseLocalReminder,reminderPlan,nativeReminderPlugin,createReminderSync} from './reminders.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
 const requested=new URL(location.href).searchParams.get('lang');
@@ -29,7 +30,10 @@ const colorNames=()=>({paper:tx('Blanco','White'),sun:tx('Amarillo','Yellow'),ro
 function toast(message){clearTimeout(toastTimer);text('#toast',message);toastTimer=setTimeout(()=>text('#toast',''),4500)}
 function storageMessage(err){return err?.message==='tooLarge'?tx('El espacio de datos es demasiado grande. Exportá un respaldo y liberá espacio.','The data is too large. Export a backup and free up space.'):tx('No se pudieron guardar los cambios. Tu copia anterior sigue intacta.','Could not save changes. Your previous copy is intact.')}
 function currentStorage(){if(loadError)return false;try{return JSON.stringify(read(localStorage))===JSON.stringify(data)}catch{return false}}
-function persist(next){if(!currentStorage()){loadError=true;toast(tx('No se puede escribir sobre datos que no se pudieron leer.','Cannot write over unreadable data.'));return false}try{data=write(localStorage,next);return true}catch(err){toast(storageMessage(err));return false}}
+let nativeReminderStatus=null,pendingReminderOpen=null,checkingReminderOpen=false,reminderOpenAgain=false,reminderListener=null;
+const reminderSync=createReminderSync(()=>loadError?null:reminderPlan(data),nativeReminderPlugin,(result,error)=>{nativeReminderStatus=error?'error':result?.enabled?'enabled':'disabled';});
+function queueReminderSync(force=false){void reminderSync.queue(force)}
+function persist(next){if(!currentStorage()){loadError=true;toast(tx('No se puede escribir sobre datos que no se pudieron leer.','Cannot write over unreadable data.'));return false}try{data=write(localStorage,next);queueReminderSync();return true}catch(err){toast(storageMessage(err));return false}}
 function cleanExpired(){if(loadError)return false;if(!data.trash.length)return true;const next=purgeExpired(data);return next===data||persist(next)}
 function refreshExpired(){
  if(loadError||!data.trash.some(e=>Date.now()>=trashExpiresAt(e)))return;
@@ -72,6 +76,7 @@ function render(){
   const b=btn('',()=>filter.trash?openTrashDetail(n.id):openEditor(n.id),'note-card color-'+n.color);b.append(node('h3','',noteName(n)));
   if(isChecklist(n))b.append(node('p','checklist-card-progress',tx('Lista · ','Checklist · ')+n.items.filter(i=>i.checked).length+'/'+n.items.length));
   b.append(node('p','body-preview',noteContent(n)||tx('Nota vacía','Empty note')));
+  if(!filter.trash&&n.reminderAt){const due=n.reminderAt<=now;b.append(node('p','note-reminder'+(due?' due':''),(due?tx('Vencido · ','Due · '):tx('🔔 Recordatorio · ','🔔 Reminder · '))+fmt(n.reminderAt)))}
   const meta=node('div','meta');meta.append(node('span','',filter.trash?tx('Vence: ','Expires: ')+fmt(trashExpiresAt(entry)):fmt(n.updatedAt)));if(n.pinned&&!filter.trash)meta.append(node('span','pin',tx('📌 Fijada','📌 Pinned')));b.append(meta);host.append(b);
  }
  const empty=$('#empty');empty.hidden=!!entries.length;
@@ -150,7 +155,7 @@ function openEditor(id){
  const share=btn(tx('Compartir / exportar','Share / export'),()=>{if(saveText()){const snapshot=current();dlg.close();dlg.addEventListener('close',()=>openShare(snapshot),{once:true})}});
  const del=btn(tx('Mover a papelera','Move to trash'),()=>{if(!confirm(tx('¿Mover esta nota a la papelera? Podés recuperarla durante 90 días.','Move this note to Trash? You can recover it for 90 days.')))return;if(saveText()&&persist(moveToTrash(data,id))){dirty=false;closeDialog();toast(tx('Nota movida a la papelera.','Note moved to Trash.'))}},'danger');
  function current(){return data.notes.find(x=>x.id===id)}
- function redrawMeta(){const item=current();if(!item)return;colors.replaceChildren(...COLORS.map(c=>colorButton(c,item.color,()=>{if(applyMeta({color:c})){closePanel(colors,chooseColor);chooseColor.focus()}})));swatch.className='editor-swatch color-'+item.color;chooseColor.title=tx('Elegir color: ','Choose color: ')+colorNames()[item.color];chooseColor.setAttribute('aria-label',chooseColor.title);pin.textContent=item.pinned?tx('Desfijar','Unpin'):tx('📌 Fijar','📌 Pin');pin.setAttribute('aria-pressed',String(item.pinned));archive.textContent=item.archived?tx('Desarchivar','Unarchive'):tx('Archivar','Archive')}
+ function redrawMeta(){const item=current();if(!item)return;reminderButton.textContent=item.reminderAt?tx('🔔 Editar recordatorio','🔔 Edit reminder'):tx('🔔 Recordatorio','🔔 Reminder');colors.replaceChildren(...COLORS.map(c=>colorButton(c,item.color,()=>{if(applyMeta({color:c})){closePanel(colors,chooseColor);chooseColor.focus()}})));swatch.className='editor-swatch color-'+item.color;chooseColor.title=tx('Elegir color: ','Choose color: ')+colorNames()[item.color];chooseColor.setAttribute('aria-label',chooseColor.title);pin.textContent=item.pinned?tx('Desfijar','Unpin'):tx('📌 Fijar','📌 Pin');pin.setAttribute('aria-pressed',String(item.pinned));archive.textContent=item.archived?tx('Desarchivar','Unarchive'):tx('Archivar','Archive')}
  function reportSaved(ok){status.textContent=ok?tx('Guardada','Saved'):tx('Sin guardar','Unsaved');status.title=ok?tx('Guardada en este dispositivo','Saved on this device'):tx('Cambios sin guardar','Unsaved changes');status.classList.toggle('error',!ok);error.hidden=ok;error.textContent=ok?'':tx('Sin guardar. Conservá el texto o volvé a intentar.','Unsaved. Keep the text or retry.')}
  function saveText(){
   const item=current();if(!item)return false;
@@ -167,8 +172,13 @@ function openEditor(id){
  title.addEventListener('input',saveText);body.addEventListener('input',saveText);
  for(const field of [title,body])field.addEventListener('focus',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
  body.addEventListener('blur',()=>{if(dirty)saveText()});
+ const reminderButton=btn('',()=>{
+  if(!saveText())return;
+  const item=current();if(!item)return;
+  dlg.close();dlg.addEventListener('close',()=>openReminderEditor(id),{once:true});
+ });
  if(!checklist)actions.append(format,lines,lineStatus);
- actions.append(pin,archive,share,del);toolbar.append(back,status,chooseColor,more,save);
+ actions.append(reminderButton,pin,archive,share,del);toolbar.append(back,status,chooseColor,more,save);
  const editor=node('div','editor-writing');editor.append(titleLabel);
  if(checklist){
   const panel=node('section','checklist-editor');panel.setAttribute('aria-label',tx('Elementos de la lista','Checklist items'));
@@ -299,6 +309,37 @@ function openTrashDetail(id){
  },'danger'),btn(tx('Cerrar','Close'),closeDialog));
  content.append(preview,status,actions);
 }
+function openReminderEditor(id){
+ const item=data.notes.find(n=>n.id===id);if(!item)return;
+ showDialog(tx('Recordatorio de nota','Note reminder'));
+ content.append(node('h3','',noteName(item)));
+ const [label,input]=field(tx('Fecha y hora','Date and time'),'datetime-local',item.reminderAt?localDateTimeValue(item.reminderAt):localDateTimeValue(Date.now()+60*60*1000));input.id='reminder-at';input.min=localDateTimeValue(Date.now());
+ const native=()=>nativeReminderPlugin();
+ const help=node('p','',native()?tx('Android puede avisarte con la app cerrada. El ahorro de batería puede retrasar el aviso. Si forzás la detención, abrí la app de nuevo.','Android can notify with the app closed. Battery saving can delay the alert. After force-stop, reopen the app.'):tx('En la web solo se muestra la fecha y el estado al abrir la app; no hay avisos con la app cerrada.','On the web only the date and status are shown when the app is open; there are no closed-app alerts.'));
+ const status=statusEl(),actions=node('div','actions');
+ const back=()=>{dlg.close();dlg.addEventListener('close',()=>openEditor(id),{once:true})};
+ let busy=false;
+ async function saveAt(at){
+  if(busy||loadError)return;
+  try{if(!persist(changeNote(data,id,{reminderAt:at})))throw Error('storage')}catch{status.textContent=tx('No se pudo guardar el recordatorio.','Could not save the reminder.');return}
+  remove.hidden=at===null;later.hidden=at===null;busy=true;save.disabled=true;later.disabled=true;remove.disabled=true;cancel.disabled=true;
+  try{
+   const plugin=native();if(at!==null&&plugin){const result=await plugin.requestNotifications();await reminderSync.queue(true);
+    if(!status.isConnected||!dlg.open)return;
+    if(!result?.enabled||nativeReminderStatus!=='enabled'){status.textContent=tx('Recordatorio guardado. Activá las notificaciones de Notepad en Ajustes de Android para recibir avisos.','Reminder saved. Enable Notepad notifications in Android Settings to receive alerts.');remove.disabled=false;return}
+   }else await reminderSync.queue(true);
+   if(!status.isConnected||!dlg.open)return;
+   if(plugin&&nativeReminderStatus==='error'){status.textContent=tx('Cambio guardado en la nota, pero Android no confirmó la programación. Reabrí la app para reintentar.','Change saved in the note, but Android did not confirm scheduling. Reopen the app to retry.');return}
+   toast(at===null?tx('Recordatorio cancelado.','Reminder cancelled.'):tx('Recordatorio guardado.','Reminder saved.'));back();
+  }catch{status.textContent=tx('Guardado en la nota. No se pudo confirmar el aviso Android; abrí la app y revisá permisos.','Saved in the note. Android alert could not be confirmed; reopen the app and check permissions.')}
+  finally{busy=false;save.disabled=false;later.disabled=false;remove.disabled=false;cancel.disabled=false}
+ }
+ const save=btn(tx('Guardar recordatorio','Save reminder'),()=>{try{void saveAt(parseLocalReminder(input.value))}catch{status.textContent=tx('Elegí una fecha y hora futuras válidas.','Choose a valid future date and time.')}},'primary');
+ const later=btn(tx('Posponer 1 hora','Snooze 1 hour'),()=>void saveAt(Date.now()+60*60*1000));later.hidden=!item.reminderAt;
+ const remove=btn(tx('Cancelar recordatorio','Cancel reminder'),()=>void saveAt(null),'danger');remove.hidden=!item.reminderAt;
+ const cancel=btn(tx('Volver','Back'),()=>{if(!busy)back()});
+ actions.append(save,later,remove,cancel);content.append(label,help,status,actions);
+}
 function emptyTrashDialog(){
  if(loadError||!cleanExpired()||!data.trash.length){render();return}
  if(!confirm(tx('¿Eliminar definitivamente TODAS las notas de la papelera ('+data.trash.length+')? No se puede deshacer.','Permanently delete ALL notes in Trash ('+data.trash.length+')? This cannot be undone.')))return;
@@ -313,7 +354,7 @@ async function sendFile(button,raw,prefix,ext,mime,title,status){
 }
 function openShare(note){
  showDialog(tx('Compartir nota','Share note'));
- content.append(node('p','',tx('Revisá el texto antes de compartir. El archivo JSON conserva color, contenido, formato y fecha. El texto compartido no conserva estilos.','Review the text before sharing. JSON preserves color, content, formatting and dates. Shared text does not preserve styles.')));
+ content.append(node('p','',tx('Revisá el texto antes de compartir. El archivo JSON conserva color, contenido, formato y fecha. Los recordatorios no se programan al importar una copia. El texto compartido no conserva estilos.','Review the text before sharing. JSON preserves color, content, formatting and dates. Imported copies do not schedule reminders. Shared text does not preserve styles.')));
  const [label,preview]=field(tx('Vista previa de texto','Text preview'),'textarea',textShare(note));preview.readOnly=true;preview.rows=7;
  const status=statusEl(),actions=node('div','actions');
  actions.append(btn(tx('Copiar texto','Copy text'),async()=>{status.textContent=await copyText(preview.value,preview)?tx('Texto copiado.','Text copied.'):tx('Seleccioná el texto y elegí Copiar.','Select the text and choose Copy.')},'primary'));
@@ -343,7 +384,7 @@ function settingsDialog(){
 function backupDialog(){
  cleanExpired();
  showDialog(tx('Respaldo completo','Full backup'));
- content.append(node('p','',tx('Guardá tus notas, papelera, colores, fechas, idioma y vista en un JSON sin cifrar. Restaurar reemplaza los datos; las notas de papelera de más de 90 días no se recuperan. Guardá una copia antes.','Save notes, Trash, colors, dates, language and view in unencrypted JSON. Restore replaces data; Trash entries older than 90 days are not recovered. Export your current notes first.')));
+ content.append(node('p','',tx('Guardá tus notas, papelera, colores, fechas, recordatorios, idioma y vista en un JSON sin cifrar. Los recordatorios futuros del respaldo se reprogramarán en este dispositivo. Restaurar reemplaza los datos; las notas de papelera de más de 90 días no se recuperan. Guardá una copia antes.','Save notes, Trash, colors, dates, reminders, language and view in unencrypted JSON. Future reminders from the backup will be rescheduled on this device. Restore replaces data; Trash entries older than 90 days are not recovered. Export your current notes first.')));
  const status=statusEl(),actions=node('div','actions'),exp=btn(tx('Exportar respaldo JSON','Export JSON backup'),()=>{try{cleanExpired();sendFile(exp,fullExport(data),'notepad-backup','json','application/json',tx('Respaldo de Notepad','Notepad backup'),status)}catch{status.textContent=tx('Archivo demasiado grande.','File too large.')}},'primary');
  const [label,input]=field(tx('Restaurar respaldo JSON','Restore JSON backup'),'file');input.accept='.json,application/json';
  let request=0;
@@ -352,7 +393,7 @@ function backupDialog(){
   try{if(file.size>MAX_BYTES)throw Error('tooLarge');const backup=parseExport(await file.text());if(!status.isConnected||!dlg.open||request!==current)return;
    if(backup.app!=='fabesa-notepad')throw Error('invalid');
    if(!confirm(tx('¿Reemplazar TODAS las notas, el idioma y la vista con este respaldo ('+backup.data.notes.length+' notas y '+(backup.data.trash?.length??0)+' en papelera)?','Replace ALL notes, language and view with this backup ('+backup.data.notes.length+' notes and '+(backup.data.trash?.length??0)+' in Trash)?'))){status.textContent=tx('Restauración cancelada.','Restore cancelled.');return}
-   if(!currentStorage())throw Error('storage');data=restore(localStorage,backup,true);const url=new URL(location.href);url.searchParams.set('lang',data.language);history.replaceState(null,'',url);filter={query:'',color:'all',archive:false,trash:false,sort:'updated'};$('#search').value='';closeDialog();toast(tx('Respaldo restaurado.','Backup restored.'))
+   if(!currentStorage())throw Error('storage');data=restore(localStorage,backup,true);queueReminderSync(true);const url=new URL(location.href);url.searchParams.set('lang',data.language);history.replaceState(null,'',url);filter={query:'',color:'all',archive:false,trash:false,sort:'updated'};$('#search').value='';closeDialog();toast(tx('Respaldo restaurado.','Backup restored.'))
   }catch(err){if(status.isConnected&&request===current)status.textContent=err.message==='storage'?storageMessage(err):tx('Respaldo inválido o incompatible. No se cambió ningún dato.','Invalid or incompatible backup. No data changed.')}
  };
  actions.append(exp,btn(tx('Cerrar','Close'),closeDialog));content.append(label,status,actions);
@@ -387,7 +428,7 @@ function importDialog(){
    if(!selected.length&&input.files.length){status.textContent=tx('Esperá a que se lean los archivos.','Wait for the files to finish reading.');return}
    const notes=selected.length?selected:[{...textToNote(body.value),title:title.value.trim()}];
    if(!confirm(tx('¿Agregar '+notes.length+' nota(s) sin reemplazar otras?','Add '+notes.length+' note(s) without replacing existing notes?')))return;
-   if(!currentStorage())throw Error('storage');data=appendNotes(localStorage,data,notes,true);filter.archive=false;filter.trash=false;filter.query='';filter.color='all';$('#search').value='';closeDialog();toast(tx('Notas importadas como copias.','Notes imported as copies.'))
+   if(!currentStorage())throw Error('storage');data=appendNotes(localStorage,data,notes,true);queueReminderSync();filter.archive=false;filter.trash=false;filter.query='';filter.color='all';$('#search').value='';closeDialog();toast(tx('Notas importadas como copias.','Notes imported as copies.'))
   }catch(err){status.textContent=err.message==='storage'?storageMessage(err):tx('No se pudieron importar las notas. Revisá el contenido o el tamaño; no se cambió ningún dato.','Could not import notes. Check content or size; no data changed.')}
  },'primary');
  actions.append(imp,btn(tx('Cerrar','Close'),closeDialog));content.append(titleLabel,bodyLabel,fileLabel,preview,status,actions);
@@ -399,13 +440,36 @@ $('#trash-notes').onclick=()=>{filter.trash=true;filter.query='';filter.color='a
 $('#search').oninput=ev=>{filter.query=ev.target.value;render()};$('#sort').onchange=ev=>{filter.sort=ev.target.value;render()};
 $('#view-toggle').onclick=()=>{if(persist({...data,view:data.view==='grid'?'list':'grid'}))render()};
 for(const lang of ['es','en'])$('#lang-'+lang).onclick=()=>{if(persist({...data,language:lang})){const url=new URL(location.href);url.searchParams.set('lang',lang);history.replaceState(null,'',url);render()}};
-window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast(tx('Los datos cambiaron en otra pestaña. Cerrá esta pestaña antes de seguir editando.','Data changed in another tab. Close this tab before editing further.'));loadError=true;return}try{data=read(localStorage);render()}catch{loadError=true;render()}});
+window.addEventListener('storage',ev=>{if(ev.key!==KEY)return;if(dlg.open){toast(tx('Los datos cambiaron en otra pestaña. Cerrá esta pestaña antes de seguir editando.','Data changed in another tab. Close this tab before editing further.'));loadError=true;return}try{data=read(localStorage);queueReminderSync(true);render()}catch{loadError=true;render()}});
 window.addEventListener('beforeunload',ev=>{if(dirty){ev.preventDefault();ev.returnValue=''}});
 // Render the saved/default language immediately, before any optional native integration.
 render();
 window.addEventListener('focus',refreshExpired);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshExpired()});
-setInterval(refreshExpired,60*1000);
+setInterval(()=>{refreshExpired();if(!dlg.open&&data.notes.some(n=>n.reminderAt))render()},60*1000);
+async function checkReminderOpen(){
+ const plugin=nativeReminderPlugin();if(!plugin||dlg.open||loadError)return;
+ if(checkingReminderOpen){reminderOpenAgain=true;return}
+ checkingReminderOpen=true;
+ try{
+  if(!pendingReminderOpen)pendingReminderOpen=(await plugin.takeOpen())?.id??null;
+  if(dlg.open||!pendingReminderOpen)return;
+  const note=data.notes.find(n=>n.id.toLowerCase()===pendingReminderOpen.toLowerCase());pendingReminderOpen=null;
+  if(note)openEditor(note.id);else toast(tx('La nota del recordatorio ya no está disponible.','The reminder note is no longer available.'));
+ }catch{}finally{checkingReminderOpen=false;if(reminderOpenAgain){reminderOpenAgain=false;setTimeout(checkReminderOpen,0)}}
+}
+function connectReminders(){
+ const plugin=nativeReminderPlugin();if(!plugin)return;
+ queueReminderSync(true);
+ if(reminderListener!==plugin&&typeof plugin.addListener==='function'){
+  reminderListener=plugin;try{Promise.resolve(plugin.addListener('open',()=>void checkReminderOpen())).catch(()=>{reminderListener=null})}catch{reminderListener=null}
+ }
+ void checkReminderOpen();
+}
+window.addEventListener('focus',connectReminders);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)connectReminders()});
+dlg.addEventListener('close',()=>setTimeout(checkReminderOpen,0));
+connectReminders();setTimeout(connectReminders,500);
 // The native Capacitor plugin is absent on the website. It queues cold and
 // warm Android shares until the user has reviewed and saved or discarded them.
 let sharedPlugin=null;

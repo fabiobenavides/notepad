@@ -26,7 +26,7 @@ assert.equal(text1.title,'ColorNote Export');assert.equal(text1.body,'Hola\nMund
 const both=appendNotes(storage,copied,[text1,text2],true,make);assert.equal(both.notes.length,5);assert.deepEqual(both.notes.slice(2),copied.notes);assert.equal(textShare(text1),'ColorNote Export\n\nHola\nMundo');assert.equal(appendNotes(storage,both,[text1],false),false);
 assert.throws(()=>textToNote('   ','',make));assert.throws(()=>textToNote('a\0b','',make));assert.throws(()=>textToNote('a'.repeat(MAX_TEXT+1),'',make));
 assert.throws(()=>parseExport(' '.repeat(MAX_BYTES+1)));assert.throws(()=>parseExport('bad'));assert.throws(()=>appendNotes(storage,both,[text1],true,()=>text1.id));
-for(const mutate of [x=>x.version=5,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
+for(const mutate of [x=>x.version=6,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
 const blocked={...storage,setItem(){throw Error('quota')}};const original=read(storage);
 assert.throws(()=>appendNotes(blocked,both,[text1],true,make),/storage/);assert.deepEqual(read(storage),original);
 assert.throws(()=>restore(blocked,parseExport(full),true),/storage/);assert.deepEqual(read(storage),original);
@@ -299,3 +299,30 @@ for(const [theme,tokens] of [['light',lightTokens],['dark',darkTokens]]){
 console.log('PASS: appearance defaults, 12 valid preference combinations, invalid storage, quota failure, theme resolution, backup isolation and contrast of both palettes.');
 
 await import('./appearance-ui-check.mjs');
+
+import {reminderPlan,localDateTimeValue,parseLocalReminder,nativeReminderPlugin,createReminderSync} from './reminders.mjs';
+const remindAt=at+3600000,withReminder=changeNote(richEdited,richNote.id,{reminderAt:remindAt},1005);
+assert.equal(withReminder.notes[0].reminderAt,remindAt);
+assert.equal(reminderPlan(withReminder).reminders[0].id,richNote.id);
+assert.equal(reminderPlan(withReminder).reminders[0].at,remindAt);
+assert.equal(parseExport(fullExport(withReminder)).version,5);
+assert.deepEqual(restore(copyStore,parseExport(fullExport(withReminder)),true,at),withReminder);
+const remSingle=parseExport(noteExport(withReminder.notes[0]));assert.equal(remSingle.version,4);
+assert.throws(()=>parseExport(JSON.stringify({...remSingle,version:3})));
+assert.throws(()=>parseExport(JSON.stringify({...parseExport(fullExport(withReminder)),version:4})));
+assert.equal(importNote(copyStore,withReminder,remSingle,true,()=>id(605001)).notes[0].reminderAt,undefined);
+const remTrash=moveToTrash(withReminder,richNote.id,at);assert.equal(reminderPlan(remTrash).reminders.length,0);
+assert.equal(reminderPlan(restoreTrashedNote(remTrash,richNote.id,at)).reminders[0].at,remindAt);
+const cleared=changeNote(withReminder,richNote.id,{reminderAt:null},1006);assert.equal(Object.hasOwn(cleared.notes[0],'reminderAt'),false);assert.equal(parseExport(fullExport(cleared)).version,4);
+for(const invalid of ['tomorrow',-1,0,1.5,Infinity])assert.throws(()=>changeNote(richEdited,richNote.id,{reminderAt:invalid}));
+const future=new Date(2030,0,1,12,30).getTime();assert.equal(parseLocalReminder(localDateTimeValue(future),future-1),future);
+for(const value of ['', '2030-02-30T12:30', '2020-01-01T12:30'])assert.throws(()=>parseLocalReminder(value,new Date(2029,0,1).getTime()));
+assert.equal(nativeReminderPlugin(null),null);
+let snapshot=reminderPlan(withReminder),calls=[],failed=false;
+const fakeReminder={sync:async plan=>{calls.push(plan);if(failed)throw Error('offline');return {enabled:true}},requestNotifications:async()=>({enabled:true}),takeOpen:async()=>({})};
+const syncer=createReminderSync(()=>snapshot,()=>fakeReminder);
+await syncer.queue();await syncer.queue();assert.equal(calls.length,1);
+snapshot=reminderPlan(remTrash);await syncer.queue();assert.equal(calls.at(-1).reminders.length,0);
+failed=true;await syncer.queue(true);failed=false;await syncer.queue();assert.equal(calls.length,4);
+snapshot=reminderPlan(withReminder);const firstSync=syncer.queue();snapshot=reminderPlan(cleared);await syncer.queue();await firstSync;assert.equal(calls.at(-1).reminders.length,0);
+console.log('PASS: reminder schema v5, old backups, single note copy safety, trash restoration, dates, Android sync retry and serialization.');

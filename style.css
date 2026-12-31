@@ -90,3 +90,7 @@ dialog.editor-screen #dialog-content{height:100%;display:flex;flex-direction:col
 .appearance-preview-label{font-size:.75rem;font-weight:650;color:var(--muted);margin-bottom:.4rem}
 .appearance-preview-title{font-size:calc(var(--writing-size) * 1.2);font-weight:700;line-height:1.3}
 .appearance-preview-body{font-size:var(--writing-size);line-height:var(--normal-line)}
+
+/* Readable reminder state in both themes; no note content in OS notifications. */
+.note-reminder{font-size:.8rem;font-weight:650;margin:.35rem 0;overflow-wrap:anywhere}.note-reminder.due{font-weight:800;text-decoration:underline;text-underline-offset:.2em}
+input[type=datetime-local]{max-width:100%;min-width:0;font:inherit}
