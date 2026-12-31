@@ -1,4 +1,4 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle} from './model.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
@@ -20,7 +20,7 @@ function refreshExpired(){
 }
 function btn(label,handler,cls=''){const b=document.createElement('button');b.type='button';b.className=cls;b.textContent=label;b.onclick=handler;return b}
 function node(tag,cls,value){const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n}
-const noteName=n=>n.title.trim()||n.body.trim().split(/\r?\n/)[0].slice(0,80)||tx('Sin título','Untitled');
+const noteName=n=>noteDisplayTitle(n)|| (isChecklist(n)?tx('Lista sin título','Untitled checklist'):tx('Sin título','Untitled'));
 const fmt=date=>new Intl.DateTimeFormat(data.language==='en'?'en-US':'es-CR',{dateStyle:'medium',timeStyle:'short'}).format(date);
 function colorButton(color,selected,onClick){const b=btn(color==='all'?tx('Todos','All'):'',onClick,'color-button '+(color==='all'?'all':'color-'+color));const label=color==='all'?tx('Todos los colores','All colors'):colorNames()[color];b.setAttribute('aria-label',label);b.title=label;b.setAttribute('aria-pressed',String(color===selected));return b}
 function selectOptions(el,values,current){el.replaceChildren(...Object.entries(values).map(([v,title])=>{const o=node('option','',title);o.value=v;o.selected=v===current;return o}))}
@@ -28,7 +28,7 @@ function locale(){
  document.documentElement.lang=data.language;$('#lang-es').setAttribute('aria-pressed',String(data.language==='es'));$('#lang-en').setAttribute('aria-pressed',String(data.language==='en'));
  text('#eyebrow',tx('TU ESPACIO PERSONAL','YOUR PERSONAL SPACE'));text('#heading',tx('Escribí. Guardá. Listo.','Write. Save. Done.'));
  text('#intro',tx('Capturá lo importante, a tu ritmo. Sin cuentas, anuncios ni distracciones.','Capture what matters, at your pace. No accounts, ads or distractions.'));
- text('#new-note',tx('+ Nueva nota','+ New note'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));text('#trash-label',tx('Papelera','Trash'));text('#empty-trash',tx('Vaciar papelera','Empty trash'));
+ text('#new-note',tx('+ Nueva nota','+ New note'));text('#new-checklist',tx('+ Nueva lista','+ New checklist'));text('#collection-label',tx('Colecciones','Collections'));text('#active-label',tx('Mis notas','My notes'));text('#archive-label',tx('Archivadas','Archived'));text('#trash-label',tx('Papelera','Trash'));text('#empty-trash',tx('Vaciar papelera','Empty trash'));
  text('#trash-info',tx('Las notas se eliminan definitivamente después de 90 días.','Notes are permanently deleted after 90 days.'));
  text('#color-label',tx('Colores','Colors'));text('#import-note',tx('Importar notas','Import notes'));text('#backups',tx('Respaldo completo','Full backup'));
  text('#search-label',tx('Buscar notas','Search notes'));$('#search').placeholder=tx('Título o contenido…','Title or content…');text('#sort-label',tx('Ordenar','Sort'));
@@ -36,7 +36,7 @@ function locale(){
  text('#privacy',tx('Los datos se guardan en este dispositivo. El navegador y el APK tienen espacios separados. Exportá respaldos antes de cambiar de dispositivo o desinstalar. Los archivos compartidos no están cifrados.','Data stays on this device. Browser and APK storage are separate. Export backups before switching devices or uninstalling. Shared files are unencrypted.'));
  $('#storage-warning').hidden=!loadError;
  if(loadError)text('#storage-warning',tx('No se pudieron leer las notas guardadas. No se sobrescribirán.','Saved notes could not be read. They will not be overwritten.'));
- for(const k of ['new-note','import-note','backups','lang-es','lang-en'])$('#'+k).disabled=loadError;
+ for(const k of ['new-note','new-checklist','import-note','backups','lang-es','lang-en'])$('#'+k).disabled=loadError;
 }
 function render(){
  if(!dlg.open)cleanExpired();
@@ -52,14 +52,15 @@ function render(){
  const host=$('#notes');host.className='notes '+data.view;host.replaceChildren();
  for(const entry of entries){const n=entry.note;
   const b=btn('',()=>filter.trash?openTrashDetail(n.id):openEditor(n.id),'note-card color-'+n.color);b.append(node('h3','',noteName(n)));
-  b.append(node('p','body-preview',n.body||tx('Nota vacía','Empty note')));
+  if(isChecklist(n))b.append(node('p','checklist-card-progress',tx('Lista · ','Checklist · ')+n.items.filter(i=>i.checked).length+'/'+n.items.length));
+  b.append(node('p','body-preview',noteContent(n)||tx('Nota vacía','Empty note')));
   const meta=node('div','meta');meta.append(node('span','',filter.trash?tx('Vence: ','Expires: ')+fmt(trashExpiresAt(entry)):fmt(n.updatedAt)));if(n.pinned&&!filter.trash)meta.append(node('span','pin',tx('📌 Fijada','📌 Pinned')));b.append(meta);host.append(b);
  }
  const empty=$('#empty');empty.hidden=!!entries.length;
  if(!entries.length){
   empty.replaceChildren(node('h3','',filter.query||filter.color!=='all'?tx('No se encontraron notas','No matching notes'):filter.trash?tx('La papelera está vacía','Trash is empty'):filter.archive?tx('No hay notas archivadas','No archived notes'):tx('Tu primera idea empieza aquí','Your first idea starts here')));
   empty.append(node('p','',filter.trash?tx('Las notas eliminadas aparecen aquí durante 90 días.','Deleted notes appear here for 90 days.'):filter.archive?tx('Archivá notas para mantener tu espacio ordenado.','Archive notes to keep your space tidy.'):tx('Escribí una nota, o traé las que ya tenés.','Write a note, or import your existing ones.')));
-  if(!filter.trash&&!filter.archive&&!filter.query&&filter.color==='all'&&!loadError)empty.append(btn(tx('+ Crear nota','+ Create note'),createNote,'primary'));
+  if(!filter.trash&&!filter.archive&&!filter.query&&filter.color==='all'&&!loadError)empty.append(btn(tx('+ Crear nota','+ Create note'),()=>createNote(),'primary'));
  }
 }
 function resizeEditor(){
@@ -83,10 +84,11 @@ function iconButton(icon,label,handler,cls=''){
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
  const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',iconPaths[icon]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width',icon==='more'?3:2);path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);b.append(svg);return b;
 }
-function createNote(){if(!cleanExpired())return;const n=newNote({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
+function createNote(checklist=false){if(!cleanExpired())return;const n=(checklist?newChecklist:newNote)({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
 function openEditor(id){
  const n=data.notes.find(x=>x.id===id);if(!n)return;
- showDialog(tx('Editar nota','Edit note'),true);editorId=id;
+ const checklist=isChecklist(n);let draftItems=checklist?n.items:[],draftCompletedLast=checklist?n.completedLast:false;
+ showDialog(checklist?tx('Editar lista','Edit checklist'):tx('Editar nota','Edit note'),true);editorId=id;
  const [titleLabel,title]=field(tx('Título (opcional)','Title (optional)'),'text',n.title);title.id='edit-title';title.className='editor-title';title.maxLength=MAX_TITLE;
  const [bodyLabel,body]=field(tx('Contenido','Content'),'textarea',n.body);body.id='edit-body';body.className='editor-body';body.maxLength=MAX_TEXT;body.placeholder=tx('Escribí aquí…','Write here…');
  titleLabel.className='editor-title-field';bodyLabel.className='editor-body-field';
@@ -122,18 +124,72 @@ function openEditor(id){
  function reportSaved(ok){status.textContent=ok?tx('Guardada','Saved'):tx('Sin guardar','Unsaved');status.title=ok?tx('Guardada en este dispositivo','Saved on this device'):tx('Cambios sin guardar','Unsaved changes');status.classList.toggle('error',!ok);error.hidden=ok;error.textContent=ok?'':tx('Sin guardar. Conservá el texto o volvé a intentar.','Unsaved. Keep the text or retry.')}
  function saveText(){
   const item=current();if(!item)return false;
-  if(item.title===title.value&&item.body===body.value){dirty=false;reportSaved(true);return true}
-  const ok=persist(changeNote(data,id,{title:title.value,body:body.value}));
-  dirty=!ok;reportSaved(ok);
-  return ok;
+  const unchanged=checklist?JSON.stringify(item.items)===JSON.stringify(draftItems)&&item.completedLast===draftCompletedLast:item.body===body.value;
+  if(item.title===title.value&&unchanged){dirty=false;reportSaved(true);return true}
+  let ok=false;
+  try{ok=persist(changeNote(data,id,checklist?{title:title.value,items:draftItems,completedLast:draftCompletedLast}:{title:title.value,body:body.value}))}
+  catch(err){toast(storageMessage(err))}
+  dirty=!ok;reportSaved(ok);return ok;
  }
  function applyMeta(changes){if(!saveText())return false;const ok=persist(changeNote(data,id,changes));if(ok)redrawMeta();return ok}
  title.addEventListener('input',saveText);body.addEventListener('input',saveText);
  for(const field of [title,body])field.addEventListener('focus',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
  body.addEventListener('blur',()=>{if(dirty)saveText()});
- actions.append(lines,pin,archive,share,del,lineStatus);toolbar.append(back,status,chooseColor,more,save);
- const editor=node('div','editor-writing');editor.append(titleLabel,bodyLabel);
- content.append(toolbar,colors,actions,error,editor);redrawLines();redrawMeta();resizeEditor();
+ if(!checklist)actions.append(lines,lineStatus);
+ actions.append(pin,archive,share,del);toolbar.append(back,status,chooseColor,more,save);
+ const editor=node('div','editor-writing');editor.append(titleLabel);
+ if(checklist){
+  const panel=node('section','checklist-editor');panel.setAttribute('aria-label',tx('Elementos de la lista','Checklist items'));
+  const header=node('div','checklist-header'),progressText=node('span','checklist-progress-text'),progress=node('progress','checklist-progress');
+  progress.setAttribute('aria-label',tx('Progreso de la lista','Checklist progress'));
+  const completed=btn(tx('Completados al final','Completed last'),()=>{draftCompletedLast=!draftCompletedLast;saveText();drawChecklist()},'toggle checklist-order');
+  const list=node('div','checklist-items');list.setAttribute('role','list');
+  const add=btn(tx('+ Agregar elemento','+ Add item'),addItem,'primary checklist-add');
+  header.append(progressText,progress,completed);panel.append(header,list,add);editor.append(panel);
+  function focusItem(itemId,control='text'){
+   if(!itemId){add.focus();return}
+   const row=[...list.children].find(x=>x.dataset.itemId===itemId);
+   const target=row?.querySelector('[data-control="'+control+'"]');
+   if(target&&!target.disabled)target.focus();else if(row)row.querySelector('[data-control="text"]')?.focus();else add.focus();
+  }
+  function updateItem(itemId,change){
+   draftItems=draftItems.map(item=>item.id===itemId?{...item,...change}:item);saveText();
+  }
+  function addItem(){
+   try{const item=newChecklistItem(draftItems);draftItems=[...draftItems,item];saveText();drawChecklist();focusItem(item.id)}
+   catch{toast(tx('La lista alcanzó el límite de elementos.','The checklist reached its item limit.'))}
+  }
+  function drawChecklist(){
+   const visible=orderedChecklistItems(draftItems,draftCompletedLast),done=draftItems.filter(i=>i.checked).length;
+   progressText.textContent=done+'/'+draftItems.length+' '+tx('completados','completed');
+   progress.max=Math.max(1,draftItems.length);progress.value=done;
+   completed.setAttribute('aria-pressed',String(draftCompletedLast));add.disabled=draftItems.length>=MAX_CHECKLIST_ITEMS;
+   list.replaceChildren();
+   if(!visible.length)list.append(node('p','checklist-empty',tx('Agregá el primer elemento.','Add your first item.')));
+   for(const [index,item] of visible.entries()){
+    const row=node('div','checklist-row'+(item.checked?' checked':''));row.dataset.itemId=item.id;row.setAttribute('role','listitem');
+    const check=node('input','checklist-checkbox');check.type='checkbox';check.checked=item.checked;check.dataset.control='check';
+    check.setAttribute('aria-label',tx('Completar elemento ','Complete item ')+(index+1));
+    check.onchange=()=>{updateItem(item.id,{checked:check.checked});drawChecklist();focusItem(item.id,'check')};
+    const input=node('input','checklist-input');input.type='text';input.value=item.text;input.maxLength=MAX_ITEM_TEXT;input.dataset.control='text';
+    input.placeholder=tx('Elemento','Item');input.setAttribute('aria-label',tx('Elemento ','Item ')+(index+1));
+    input.oninput=()=>updateItem(item.id,{text:input.value});input.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();if(!add.disabled)addItem()}};
+    const controls=node('div','checklist-item-actions');
+    const move=(direction,control)=>{draftItems=reorderChecklistItems(draftItems,item.id,direction,draftCompletedLast);saveText();drawChecklist();focusItem(item.id,control)};
+    const up=btn('↑',()=>move(-1,'up'),'checklist-control');up.dataset.control='up';up.setAttribute('aria-label',tx('Subir elemento ','Move item up ')+(index+1));
+    up.disabled=index===0||(draftCompletedLast&&visible[index-1].checked!==item.checked);
+    const down=btn('↓',()=>move(1,'down'),'checklist-control');down.dataset.control='down';down.setAttribute('aria-label',tx('Bajar elemento ','Move item down ')+(index+1));
+    down.disabled=index===visible.length-1||(draftCompletedLast&&visible[index+1].checked!==item.checked);
+    const remove=btn('×',()=>{if(item.text.trim()&&!confirm(tx('¿Eliminar este elemento?','Remove this item?')))return;const next=visible[index+1]??visible[index-1];draftItems=draftItems.filter(i=>i.id!==item.id);saveText();drawChecklist();focusItem(next?.id)},'danger checklist-control');
+    remove.setAttribute('aria-label',tx('Eliminar elemento ','Remove item ')+(index+1));
+    const checkTarget=node('label','checklist-check-target');checkTarget.append(check);
+    controls.append(up,down,remove);row.append(checkTarget,input,controls);list.append(row);
+   }
+  }
+  panel.addEventListener('focusin',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
+  drawChecklist();
+ }else editor.append(bodyLabel);
+ content.append(toolbar,colors,actions,error,editor);if(!checklist)redrawLines();redrawMeta();resizeEditor();
 }
 function openTrashDetail(id){
  if(loadError||!cleanExpired())return;
@@ -141,7 +197,7 @@ function openTrashDetail(id){
  if(!entry||Date.now()>=trashExpiresAt(entry)){render();return}
  const note=entry.note;showDialog(tx('Nota en papelera','Note in Trash'));trashDetailId=id;
  content.append(node('h3','',noteName(note)),node('p','',tx('Eliminada: ','Deleted: ')+fmt(entry.deletedAt)),node('p','',tx('Eliminación definitiva: ','Permanent deletion: ')+fmt(trashExpiresAt(entry))));
- const preview=node('div','trash-preview color-'+note.color,note.body||tx('Nota vacía','Empty note'));
+ const preview=node('div','trash-preview color-'+note.color,noteContent(note)||tx('Nota vacía','Empty note'));
  const status=statusEl(),actions=node('div','actions');
  actions.append(btn(tx('Restaurar','Restore'),()=>{
   try{if(persist(restoreTrashedNote(data,id))){closeDialog();toast(tx('Nota restaurada.','Note restored.'))}}
@@ -213,7 +269,7 @@ function importDialog(){
    }
    if(rev!==request||!status.isConnected||!dlg.open)return;
    body.value='';title.value='';selected=records;preview.replaceChildren();
-   for(const record of records.slice(0,20)){const row=node('article','separator');row.append(node('h3','',noteName(record)),node('p','import-preview',record.body.slice(0,500)));preview.append(row)}
+   for(const record of records.slice(0,20)){const row=node('article','separator');row.append(node('h3','',noteName(record)),node('p','import-preview',noteContent(record).slice(0,500)));preview.append(row)}
    status.textContent=tx('Listas para importar: ','Ready to import: ')+records.length;
   }catch{if(rev===request&&status.isConnected){input.value='';status.textContent=tx('Archivo incompatible, demasiado grande o no es texto UTF-8. Elegí TXT o un JSON individual de Notepad.','Unsupported file, too large or not UTF-8 text. Choose TXT or a single Notepad JSON.')}} 
  };
@@ -227,7 +283,7 @@ function importDialog(){
  },'primary');
  actions.append(imp,btn(tx('Cerrar','Close'),closeDialog));content.append(titleLabel,bodyLabel,fileLabel,preview,status,actions);
 }
-$('#new-note').onclick=createNote;
+$('#new-note').onclick=()=>createNote();$('#new-checklist').onclick=()=>createNote(true);
 $('#import-note').onclick=importDialog;$('#backups').onclick=backupDialog;
 $('#active-notes').onclick=()=>{filter.trash=false;filter.archive=false;render()};$('#archive-notes').onclick=()=>{filter.trash=false;filter.archive=true;render()};
 $('#trash-notes').onclick=()=>{filter.trash=true;filter.query='';filter.color='all';$('#search').value='';render()};$('#empty-trash').onclick=emptyTrashDialog;
