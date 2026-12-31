@@ -6,6 +6,8 @@ export function writeRuledEditor(storage,enabled){if(typeof enabled!=='boolean')
 export const TRASH_RETENTION_MS=90*24*60*60*1000;
 export const MAX_BYTES=5*1024*1024,MAX_TEXT=200000,MAX_TITLE=200,MAX_NOTES=3000;
 export const MAX_CHECKLIST_ITEMS=1000,MAX_ITEM_TEXT=1000;
+export const MAX_RICH_BLOCKS=20000,MAX_RICH_RUNS=50000;
+export const RICH_MARKS=Object.freeze({bold:1,italic:2,underline:4,strike:8});
 export const COLORS=['paper','sun','rose','mint','sky','lavender','sand'];
 export const LANGUAGES=['es','en'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,6 +19,33 @@ const time=v=>{if(!Number.isSafeInteger(v)||v<0||v>8640000000000000)fail()};
 export function blank(language='es'){return {language,view:'grid',notes:[],trash:[]}}
 const NOTE_KEYS=['id','title','body','color','pinned','archived','createdAt','updatedAt'];
 export const isChecklist=note=>note?.type==='checklist';
+export const isRich=note=>note?.type==='rich';
+export function validateRichBlocks(blocks){
+ if(!Array.isArray(blocks)||!blocks.length||blocks.length>MAX_RICH_BLOCKS)fail();
+ let count=0,length=blocks.length-1;
+ for(const block of blocks){
+  shape(block,['kind','runs']);if(!['paragraph','bullet','number'].includes(block.kind)||!Array.isArray(block.runs))fail();
+  for(const run of block.runs){
+   shape(run,['text','marks']);str(run.text,MAX_TEXT);
+   if(!run.text.length||/[\r\n]/.test(run.text)||!Number.isInteger(run.marks)||run.marks<0||run.marks>15)fail();
+   count++;length+=run.text.length;
+  }
+ }
+ if(count>MAX_RICH_RUNS||length>MAX_TEXT)fail('tooLarge');
+ return blocks;
+}
+export function richBlocksFromText(text){
+ str(text,MAX_TEXT);
+ return validateRichBlocks(text.split(/\r\n|\r|\n/).map(line=>({kind:'paragraph',runs:line?[{text:line,marks:0}]:[]})));
+}
+export function richPlainText(blocks,withLists=true){
+ let number=0;
+ return blocks.map(block=>{
+  const prefix=block.kind==='number'?String(++number)+'. ':block.kind==='bullet'?'• ':'';
+  if(block.kind!=='number')number=0;
+  return (withLists?prefix:'')+block.runs.map(r=>r.text).join('');
+ }).join('\n');
+}
 export function validateChecklistItems(items){
  if(!Array.isArray(items)||items.length>MAX_CHECKLIST_ITEMS)fail();
  const ids=new Set();let length=0;
@@ -27,10 +56,11 @@ export function validateChecklistItems(items){
  }
  if(length>MAX_TEXT)fail('tooLarge');return items;
 }
-export function validateNote(note,allowChecklist=true){
- const checklist=isChecklist(note);
- if(checklist&&!allowChecklist)fail();
- shape(note,checklist?[...NOTE_KEYS,'type','items','completedLast']:NOTE_KEYS);
+export function validateNote(note,allowChecklist=true,allowRich=true){
+ const checklist=isChecklist(note),rich=isRich(note);
+ if((checklist&&!allowChecklist)||(rich&&!allowRich))fail();
+ shape(note,checklist?[...NOTE_KEYS,'type','items','completedLast']:rich?[...NOTE_KEYS,'type','blocks']:NOTE_KEYS);
+ if(rich){if(note.body!=='')fail();validateRichBlocks(note.blocks)}
  if(checklist){if(note.body!==''||typeof note.completedLast!=='boolean')fail();validateChecklistItems(note.items)}
  if(typeof note.id!=='string'||!uuid.test(note.id))fail();
  str(note.title,MAX_TITLE);str(note.body,MAX_TEXT);
@@ -38,19 +68,19 @@ export function validateNote(note,allowChecklist=true){
  time(note.createdAt);time(note.updatedAt);if(note.updatedAt<note.createdAt)fail();
  return note;
 }
-function validateNotes(data,legacy=false,allowChecklist=true){
+function validateNotes(data,legacy=false,allowChecklist=true,allowRich=true){
  shape(data,legacy?['language','view','notes']:['language','view','notes','trash']);
  if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||(!legacy&&!Array.isArray(data.trash)))fail();
  const trash=legacy?[]:data.trash;
  if(data.notes.length+trash.length>MAX_NOTES)fail();
  const ids=new Set();
- function check(note){validateNote(note,allowChecklist);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+ function check(note){validateNote(note,allowChecklist,allowRich);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
  for(const note of data.notes)check(note);
  for(const entry of trash){shape(entry,['note','deletedAt']);time(entry.deletedAt);if(entry.deletedAt>8640000000000000-TRASH_RETENTION_MS)fail();check(entry.note)}
  return data;
 }
 export function validateState(data){return validateNotes(data)}
-function migrateLegacy(data){validateNotes(data,true,false);return {...data,trash:[]}}
+function migrateLegacy(data){validateNotes(data,true,false,false);return {...data,trash:[]}}
 export function read(storage){
  const saved=storage.getItem(KEY);
  if(saved===null)return blank();
@@ -120,17 +150,26 @@ export function reorderChecklistItems(items,id,direction,completedLast=false){
  [copy[a],copy[b]]=[copy[b],copy[a]];return copy;
 }
 export function noteContent(note){
- return isChecklist(note)?orderedChecklistItems(note.items,note.completedLast).map(i=>(i.checked?'[x] ':'[ ] ')+i.text).join('\n'):note.body;
+ return isChecklist(note)?orderedChecklistItems(note.items,note.completedLast).map(i=>(i.checked?'[x] ':'[ ] ')+i.text).join('\n'):isRich(note)?richPlainText(note.blocks):note.body;
 }
 export function noteDisplayTitle(note){
- return note.title.trim()||(isChecklist(note)?note.items.find(i=>i.text.trim())?.text.trim().slice(0,80):note.body.trim().split(/\r?\n/)[0].slice(0,80))||'';
+ return note.title.trim()||(isChecklist(note)?note.items.find(i=>i.text.trim())?.text.trim().slice(0,80):(isRich(note)?richPlainText(note.blocks,false):note.body).trim().split(/\r?\n/)[0].slice(0,80))||'';
 }
-const noteSortText=n=>n.title||(isChecklist(n)?noteDisplayTitle(n):n.body);
+const noteSortText=n=>n.title||(isChecklist(n)?noteDisplayTitle(n):noteContent(n));
 export function changeNote(data,id,changes,now=Date.now()){
  const note=data.notes.find(x=>x.id===id);if(!note)fail();
- const allowed=isChecklist(note)?['title','color','pinned','archived','items','completedLast']:['title','body','color','pinned','archived'];
+ const allowed=isChecklist(note)?['title','color','pinned','archived','items','completedLast']:isRich(note)?['title','blocks','color','pinned','archived']:['title','body','color','pinned','archived'];
  if(Object.keys(changes).some(k=>!allowed.includes(k)))fail();
  return {...data,notes:data.notes.map(n=>n.id===id?validateNote({...n,...changes,updatedAt:Math.max(now,n.updatedAt)}):n)};
+}
+export function convertNoteFormat(data,id,rich,now=Date.now()){
+ validateState(data);time(now);if(typeof rich!=='boolean')fail();
+ const n=data.notes.find(note=>note.id===id);if(!n||isChecklist(n))fail();
+ if(isRich(n)===rich)return data;
+ let converted;
+ if(rich)converted={...n,body:'',type:'rich',blocks:richBlocksFromText(n.body),updatedAt:Math.max(now,n.updatedAt)};
+ else{const {type,blocks,...rest}=n;converted={...rest,body:richPlainText(blocks),updatedAt:Math.max(now,n.updatedAt)}}
+ return validateState({...data,notes:data.notes.map(note=>note.id===id?converted:note)});
 }
 export const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function visibleNotes(data,{query='',color='all',archive=false,sort='updated'}={}){
@@ -139,14 +178,14 @@ export function visibleNotes(data,{query='',color='all',archive=false,sort='upda
  .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(noteSortText(a)).localeCompare(normalize(noteSortText(b))):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
 }
 const FULL='fabesa-notepad',SINGLE='fabesa-notepad-note';
-export function fullExport(data){return encode({app:FULL,version:3,data:validateState(data)})}
-export function noteExport(note){return encode({app:SINGLE,version:isChecklist(note)?2:1,note:validateNote(note)})}
+export function fullExport(data){return encode({app:FULL,version:4,data:validateState(data)})}
+export function noteExport(note){return encode({app:SINGLE,version:isRich(note)?3:isChecklist(note)?2:1,note:validateNote(note)})}
 function encode(value){const raw=JSON.stringify(value,null,2);if(bytes(raw)>MAX_BYTES)fail('tooLarge');return raw}
 export function parseExport(raw){
  if(typeof raw!=='string'||bytes(raw)>MAX_BYTES)fail('tooLarge');
  let v;try{v=JSON.parse(raw)}catch{fail()}
- if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false);else if(v.version===2)validateNotes(v.data,false,false);else if(v.version===3)validateState(v.data);else fail()}
- else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note);else fail()}
+ if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false,false);else if(v.version===2)validateNotes(v.data,false,false,false);else if(v.version===3)validateNotes(v.data,false,true,false);else if(v.version===4)validateState(v.data);else fail()}
+ else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note,true,false);else if(v.version===3&&isRich(v.note))validateNote(v.note);else fail()}
  else fail();
  return v;
 }

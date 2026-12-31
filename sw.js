@@ -1,5 +1,5 @@
-const CACHE='fabesa-notepad-v7';
-const FILES=['./','./index.html','./app.mjs','./model.mjs','./sharing.mjs','./style.css','./manifest.webmanifest','./icon-192.png','./icon-512.png','./maskable-512.png','./apple-touch-icon.png'];
+const CACHE='fabesa-notepad-v8';
+const FILES=['./','./index.html','./app.mjs','./model.mjs','./rich.mjs','./sharing.mjs','./style.css','./manifest.webmanifest','./icon-192.png','./icon-512.png','./maskable-512.png','./apple-touch-icon.png'];
 const urls=new Set(FILES.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('fabesa-notepad-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));

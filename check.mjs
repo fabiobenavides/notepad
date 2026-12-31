@@ -26,7 +26,7 @@ assert.equal(text1.title,'ColorNote Export');assert.equal(text1.body,'Hola\nMund
 const both=appendNotes(storage,copied,[text1,text2],true,make);assert.equal(both.notes.length,5);assert.deepEqual(both.notes.slice(2),copied.notes);assert.equal(textShare(text1),'ColorNote Export\n\nHola\nMundo');assert.equal(appendNotes(storage,both,[text1],false),false);
 assert.throws(()=>textToNote('   ','',make));assert.throws(()=>textToNote('a\0b','',make));assert.throws(()=>textToNote('a'.repeat(MAX_TEXT+1),'',make));
 assert.throws(()=>parseExport(' '.repeat(MAX_BYTES+1)));assert.throws(()=>parseExport('bad'));assert.throws(()=>appendNotes(storage,both,[text1],true,()=>text1.id));
-for(const mutate of [x=>x.version=4,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
+for(const mutate of [x=>x.version=5,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
 const blocked={...storage,setItem(){throw Error('quota')}};const original=read(storage);
 assert.throws(()=>appendNotes(blocked,both,[text1],true,make),/storage/);assert.deepEqual(read(storage),original);
 assert.throws(()=>restore(blocked,parseExport(full),true),/storage/);assert.deepEqual(read(storage),original);
@@ -136,7 +136,7 @@ assert.equal(deleteTrashedNote(bothTrash,b.id,true).trash.length,1);assert.equal
 assert.throws(()=>deleteTrashedNote(trashed,a.id,true));
 
 // Full backup stores trash with original deadlines; expired entries never reappear on restore.
-const trashBackup=parseExport(fullExport(bothTrash));assert.equal(trashBackup.version,3);assert.deepEqual(trashBackup.data,bothTrash);
+const trashBackup=parseExport(fullExport(bothTrash));assert.equal(trashBackup.version,4);assert.deepEqual(trashBackup.data,bothTrash);
 const persistedTrash=memory();write(persistedTrash,bothTrash);assert.deepEqual(read(persistedTrash),bothTrash);
 assert.equal(restore(persistedTrash,trashBackup,false,expiry),false);assert.deepEqual(read(persistedTrash),bothTrash);
 assert.deepEqual(restore(persistedTrash,trashBackup,true,expiry-1),bothTrash);
@@ -176,7 +176,7 @@ assert.equal(parseExport(noteExport(a)).version,1);assert.deepEqual(parseExport(
 assert.throws(()=>parseExport(JSON.stringify({...listBackup,version:1})));assert.throws(()=>parseExport(JSON.stringify({app:'fabesa-notepad-note',version:2,note:a})));
 const copyStore=memory();write(copyStore,filled);const listCopy=importNote(copyStore,filled,listBackup,true,()=>id(200004));assert.notEqual(listCopy.notes[0].id,listNote.id);assert.deepEqual(listCopy.notes[0].items,listNote.items);assert.deepEqual(listCopy.notes[0].completedLast,true);
 const trashedList=moveToTrash(filled,listNote.id,at);assert.equal(visibleTrash(trashedList,{query:'pan'},at).length,1);assert.deepEqual(restoreTrashedNote(trashedList,listNote.id,at).notes[0],listNote);
-const fullList=parseExport(fullExport(trashedList));assert.equal(fullList.version,3);assert.deepEqual(fullList.data,trashedList);assert.deepEqual(restore(copyStore,fullList,true,at),trashedList);
+const fullList=parseExport(fullExport(trashedList));assert.equal(fullList.version,4);assert.deepEqual(fullList.data,trashedList);assert.deepEqual(restore(copyStore,fullList,true,at),trashedList);
 assert.equal(restore(copyStore,fullList,true,at+TRASH_RETENTION_MS).trash.length,0);
 // Prior v2 full backups contain ordinary notes and optional trash, and still restore intact.
 const previousV2={app:'fabesa-notepad',version:2,data:bothTrash};assert.deepEqual(restore(copyStore,parseExport(JSON.stringify(previousV2)),true,at),bothTrash);
@@ -186,3 +186,57 @@ const maxItems=Array.from({length:MAX_CHECKLIST_ITEMS},(_,i)=>({id:id(300000+i),
 const hugeItems=Array.from({length:Math.floor(MAX_TEXT/MAX_ITEM_TEXT)+1},(_,i)=>({id:id(400000+i),text:'a'.repeat(MAX_ITEM_TEXT),checked:false}));assert.throws(()=>validateNote({...listNote,items:hugeItems}),/tooLarge/);
 write(copyStore,filled);const clBlocked={...copyStore,setItem(){throw Error('quota')}};assert.throws(()=>write(clBlocked,checked),/storage/);assert.deepEqual(read(copyStore),filled);
 console.log('PASS: checklist creation, repeated text, completion, ordering, item removal, plain-text/JSON export, v1/v2 compatibility, Trash, validation, limits and storage failure.');
+
+import {isRich,convertNoteFormat,richBlocksFromText,richPlainText,validateRichBlocks,RICH_MARKS,MAX_RICH_BLOCKS} from './model.mjs';
+import {renderRichDom,readRichDom} from './rich.mjs';
+const richSource=newNote({title:'Format',body:'First\n\nLast',color:'rose',pinned:true},()=>id(600000),1000);
+const richBase={...blank(),notes:[richSource,listNote]};
+const richState=convertNoteFormat(richBase,richSource.id,true,1002);
+const converted=richState.notes[0];
+assert.equal(isRich(converted),true);
+assert.deepEqual(converted.blocks,richBlocksFromText(richSource.body));
+assert.equal(converted.color,richSource.color);assert.equal(converted.pinned,richSource.pinned);assert.equal(converted.id,richSource.id);
+assert.equal(noteContent(converted),richSource.body);assert.deepEqual(richBase.notes[0],richSource);
+const sampleBlocks=[
+ {kind:'paragraph',runs:[{text:'A <script>',marks:RICH_MARKS.bold|RICH_MARKS.italic},{text:' literal',marks:0}]},
+ {kind:'paragraph',runs:[]},
+ {kind:'bullet',runs:[{text:'Milk',marks:RICH_MARKS.underline}]},
+ {kind:'bullet',runs:[{text:'Bread',marks:RICH_MARKS.strike}]},
+ {kind:'number',runs:[{text:'One',marks:0}]},
+ {kind:'number',runs:[]},
+ {kind:'paragraph',runs:[{text:'End',marks:15}]}
+];
+const richEdited=changeNote(richState,converted.id,{blocks:sampleBlocks},1003);
+const richNote=richEdited.notes[0];
+assert.equal(noteContent(richNote),'A <script> literal\n\n• Milk\n• Bread\n1. One\n2. \nEnd');
+assert.equal(visibleNotes(richEdited,{query:'milk'})[0].id,richNote.id);
+assert.equal(noteDisplayTitle({...richNote,title:''}),'A <script> literal');
+const plainAgain=convertNoteFormat(richEdited,richNote.id,false,1004).notes[0];
+assert.equal(isRich(plainAgain),false);assert.equal(plainAgain.body,noteContent(richNote));assert.equal(plainAgain.id,richNote.id);
+assert.throws(()=>convertNoteFormat(richBase,listNote.id,true));assert.throws(()=>changeNote(richEdited,richNote.id,{body:'bad'}));
+const richSingle=parseExport(noteExport(richNote));assert.equal(richSingle.version,3);assert.deepEqual(richSingle.note,richNote);
+assert.throws(()=>parseExport(JSON.stringify({...richSingle,version:2})));
+const richTrash=moveToTrash(richEdited,richNote.id,at);
+const richFull=parseExport(fullExport(richTrash));assert.equal(richFull.version,4);assert.deepEqual(restore(copyStore,richFull,true,at),richTrash);
+assert.throws(()=>parseExport(JSON.stringify({...richFull,version:3})));
+assert.deepEqual(restore(copyStore,parseExport(JSON.stringify({...fullList,version:3})),true,at),trashedList);
+const richCopied=importNote(copyStore,richEdited,richSingle,true,()=>id(600001));assert.deepEqual(richCopied.notes[0].blocks,sampleBlocks);assert.notEqual(richCopied.notes[0].id,richNote.id);
+for(const mutate of [n=>n.blocks[0].kind='html',n=>n.blocks[0].runs[0].marks=16,n=>n.blocks[0].runs[0].marks=-1,n=>n.blocks[0].runs[0].text='a\nb',n=>n.blocks[0].runs[0].text='',n=>n.blocks[0].html='<img>',n=>n.body='bad',n=>delete n.blocks]){
+ const corrupt=JSON.parse(JSON.stringify(richNote));mutate(corrupt);assert.throws(()=>validateNote(corrupt));
+}
+assert.throws(()=>validateRichBlocks([]));assert.throws(()=>validateRichBlocks(Array.from({length:MAX_RICH_BLOCKS+1},()=>({kind:'paragraph',runs:[]}))));
+assert.throws(()=>validateRichBlocks([{kind:'paragraph',runs:[{text:'a'.repeat(MAX_TEXT+1),marks:0}]}]));
+write(copyStore,richEdited);assert.throws(()=>write({...copyStore,setItem(){throw Error('quota')}},richTrash),/storage/);assert.deepEqual(read(copyStore),richEdited);
+// DOM tree adapter tests without a browser: real editing/IME/selection is tested separately on device.
+const docFixture={
+ createElement(tag){return {nodeType:1,tagName:tag.toUpperCase(),style:{},childNodes:[],ownerDocument:docFixture,append(...nodes){this.childNodes.push(...nodes)},replaceChildren(...nodes){this.childNodes=nodes}}},
+ createTextNode(text){return {nodeType:3,nodeValue:text}}
+};
+const rootFixture=docFixture.createElement('div');renderRichDom(rootFixture,sampleBlocks);
+assert.deepEqual(readRichDom(rootFixture),sampleBlocks);
+assert.equal(rootFixture.childNodes[2].tagName,'UL');assert.equal(rootFixture.childNodes[2].childNodes.length,2);assert.equal(rootFixture.childNodes[3].tagName,'OL');
+const badElement=docFixture.createElement('script');badElement.append(docFixture.createTextNode('bad code'));rootFixture.append(badElement);assert.deepEqual(readRichDom(rootFixture),sampleBlocks);
+const styleFixture=docFixture.createElement('span');styleFixture.style={fontWeight:'700',fontStyle:'italic',textDecorationLine:'underline line-through'};styleFixture.append(docFixture.createTextNode('Styled'));rootFixture.replaceChildren(styleFixture);
+assert.deepEqual(readRichDom(rootFixture),[{kind:'paragraph',runs:[{text:'Styled',marks:15}]}]);
+rootFixture.replaceChildren();assert.deepEqual(readRichDom(rootFixture),richBlocksFromText(''));
+console.log('PASS: rich text conversion, marks, safe DOM serialization, lists, search, plain export, backups v1–v4, Trash, validation and storage failure.');

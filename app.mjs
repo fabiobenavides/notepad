@@ -1,4 +1,5 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle,isRich,convertNoteFormat} from './model.mjs';
+import {renderRichDom,readRichDom} from './rich.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
@@ -87,11 +88,17 @@ function iconButton(icon,label,handler,cls=''){
 function createNote(checklist=false){if(!cleanExpired())return;const n=(checklist?newChecklist:newNote)({color:filter.color==='all'?'paper':filter.color});if(persist({...data,notes:[n,...data.notes]})){filter.archive=false;filter.trash=false;filter.query='';$('#search').value='';render();openEditor(n.id);$('#edit-title').focus()}}
 function openEditor(id){
  const n=data.notes.find(x=>x.id===id);if(!n)return;
- const checklist=isChecklist(n);let draftItems=checklist?n.items:[],draftCompletedLast=checklist?n.completedLast:false;
+ const checklist=isChecklist(n),rich=isRich(n);let draftItems=checklist?n.items:[],draftCompletedLast=checklist?n.completedLast:false;
  showDialog(checklist?tx('Editar lista','Edit checklist'):tx('Editar nota','Edit note'),true);editorId=id;
  const [titleLabel,title]=field(tx('Título (opcional)','Title (optional)'),'text',n.title);title.id='edit-title';title.className='editor-title';title.maxLength=MAX_TITLE;
  const [bodyLabel,body]=field(tx('Contenido','Content'),'textarea',n.body);body.id='edit-body';body.className='editor-body';body.maxLength=MAX_TEXT;body.placeholder=tx('Escribí aquí…','Write here…');
  titleLabel.className='editor-title-field';bodyLabel.className='editor-body-field';
+ const richSurface=rich?node('div','rich-writing'):null;
+ if(richSurface){
+  richSurface.id='edit-rich';richSurface.contentEditable='true';richSurface.setAttribute('role','textbox');
+  richSurface.setAttribute('aria-multiline','true');richSurface.setAttribute('aria-label',tx('Contenido enriquecido','Rich text content'));
+  richSurface.setAttribute('spellcheck','true');renderRichDom(richSurface,n.blocks);
+ }
  let ruled=readRuledEditor(localStorage);
  // Keep accessible field names while dropping the visible label rows.
  title.setAttribute('aria-label',tx('Título (opcional)','Title (optional)'));title.placeholder=tx('Título (opcional)','Title (optional)');titleLabel.firstChild.remove();
@@ -113,7 +120,13 @@ function openEditor(id){
   try{ruled=writeRuledEditor(localStorage,!ruled);redrawLines();lineStatus.hidden=true}
   catch{lineStatus.hidden=false;lineStatus.textContent=tx('No se pudo guardar la preferencia de renglones.','Could not save the ruled lines preference.')}
  },'toggle');
- function redrawLines(){body.classList.toggle('ruled',ruled);lines.setAttribute('aria-pressed',String(ruled))}
+ function redrawLines(){(rich?richSurface:body).classList.toggle('ruled',ruled);lines.setAttribute('aria-pressed',String(ruled))}
+ const format=btn(rich?tx('Texto simple','Plain text'):tx('Texto enriquecido','Rich text'),()=>{
+  if(rich&&!confirm(tx('¿Convertir a texto simple? Se quitarán negrita, cursiva, subrayado y tachado; las listas quedarán como texto.','Convert to plain text? Bold, italic, underline and strike will be removed; lists remain as text.')))return;
+  if(!saveText())return;
+  try{if(persist(convertNoteFormat(data,id,!rich))){dlg.close();dlg.addEventListener('close',()=>openEditor(id),{once:true})}}
+  catch(err){toast(tx('No se pudo convertir la nota. Tu contenido sigue intacto.','Could not convert the note. Your content is intact.'))}
+ });
  const pin=btn('',()=>applyMeta({pinned:!current().pinned}),'toggle');
  const archive=btn('',()=>{if(applyMeta({archived:!current().archived}))closeDialog()});
  const save=iconButton('check',tx('Guardar y cerrar','Save and close'),()=>{if(saveText())closeDialog()},'primary');
@@ -124,18 +137,20 @@ function openEditor(id){
  function reportSaved(ok){status.textContent=ok?tx('Guardada','Saved'):tx('Sin guardar','Unsaved');status.title=ok?tx('Guardada en este dispositivo','Saved on this device'):tx('Cambios sin guardar','Unsaved changes');status.classList.toggle('error',!ok);error.hidden=ok;error.textContent=ok?'':tx('Sin guardar. Conservá el texto o volvé a intentar.','Unsaved. Keep the text or retry.')}
  function saveText(){
   const item=current();if(!item)return false;
-  const unchanged=checklist?JSON.stringify(item.items)===JSON.stringify(draftItems)&&item.completedLast===draftCompletedLast:item.body===body.value;
-  if(item.title===title.value&&unchanged){dirty=false;reportSaved(true);return true}
   let ok=false;
-  try{ok=persist(changeNote(data,id,checklist?{title:title.value,items:draftItems,completedLast:draftCompletedLast}:{title:title.value,body:body.value}))}
-  catch(err){toast(storageMessage(err))}
+  try{
+   const changes=checklist?{title:title.value,items:draftItems,completedLast:draftCompletedLast}:rich?{title:title.value,blocks:readRichDom(richSurface)}:{title:title.value,body:body.value};
+   const unchanged=Object.entries(changes).every(([key,value])=>JSON.stringify(item[key])===JSON.stringify(value));
+   if(unchanged){dirty=false;reportSaved(true);return true}
+   ok=persist(changeNote(data,id,changes));
+  }catch(err){toast(storageMessage(err))}
   dirty=!ok;reportSaved(ok);return ok;
  }
  function applyMeta(changes){if(!saveText())return false;const ok=persist(changeNote(data,id,changes));if(ok)redrawMeta();return ok}
  title.addEventListener('input',saveText);body.addEventListener('input',saveText);
  for(const field of [title,body])field.addEventListener('focus',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
  body.addEventListener('blur',()=>{if(dirty)saveText()});
- if(!checklist)actions.append(lines,lineStatus);
+ if(!checklist)actions.append(format,lines,lineStatus);
  actions.append(pin,archive,share,del);toolbar.append(back,status,chooseColor,more,save);
  const editor=node('div','editor-writing');editor.append(titleLabel);
  if(checklist){
@@ -188,6 +203,65 @@ function openEditor(id){
   }
   panel.addEventListener('focusin',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
   drawChecklist();
+ }else if(rich){
+  const controls=node('div','rich-toolbar');controls.setAttribute('role','group');controls.setAttribute('aria-label',tx('Formato de texto','Text formatting'));
+  let savedRange=null,composing=false;
+  const buttons=[];
+  const inside=range=>richSurface.contains(range.startContainer)&&richSurface.contains(range.endContainer);
+  function rememberSelection(){
+   const selection=window.getSelection();
+   if(!selection?.rangeCount||!inside(selection.getRangeAt(0)))return;
+   savedRange=selection.getRangeAt(0).cloneRange();
+   if(composing)return;
+   for(const [button,command,toggle] of buttons){
+    try{if(toggle)button.setAttribute('aria-pressed',String(document.queryCommandState(command)));else button.disabled=!document.queryCommandEnabled(command)}catch{}
+   }
+  }
+  function restoreSelection(){
+   const previous=savedRange?.cloneRange();
+   richSurface.focus({preventScroll:true});
+   const selection=window.getSelection();if(!selection)return false;
+   if(previous&&inside(previous)){selection.removeAllRanges();selection.addRange(previous)}
+   else if(!selection.rangeCount||!inside(selection.getRangeAt(0))){
+    const range=document.createRange();range.selectNodeContents(richSurface);range.collapse(false);selection.removeAllRanges();selection.addRange(range);
+   }
+   return true;
+  }
+  function runCommand(command,value=null){
+   if(composing||!restoreSelection())return;
+   try{
+    if(command!=='undo'&&command!=='redo'&&command!=='insertText')document.execCommand('styleWithCSS',false,false);
+    const result=document.execCommand(command,false,value);
+    if(!result&&command==='insertText'&&typeof value==='string'){
+     const selection=window.getSelection();if(!selection?.rangeCount)return;
+     const range=selection.getRangeAt(0);if(!inside(range))return;
+     range.deleteContents();const plain=document.createTextNode(value);range.insertNode(plain);
+     range.setStartAfter(plain);range.collapse(true);selection.removeAllRanges();selection.addRange(range);
+    }else if(!result&&command!=='undo'&&command!=='redo')toast(tx('Formato no disponible en este navegador.','Formatting unavailable in this browser.'));
+    saveText();rememberSelection();
+   }catch{toast(tx('No se pudo aplicar el formato.','Could not apply formatting.'))}
+  }
+  for(const [command,label,caption,toggle] of [
+   ['bold',tx('Negrita','Bold'),'B',true],['italic',tx('Cursiva','Italic'),'I',true],['underline',tx('Subrayado','Underline'),'U',true],['strikeThrough',tx('Tachado','Strikethrough'),'S',true],
+   ['insertUnorderedList',tx('Viñetas','Bullet list'),'• ≡',true],['insertOrderedList',tx('Lista numerada','Numbered list'),'1. ≡',true],
+   ['undo',tx('Deshacer','Undo'),'↶',false],['redo',tx('Rehacer','Redo'),'↷',false]
+  ]){
+   const control=btn(caption,()=>runCommand(command),'rich-control');control.dataset.command=command;
+   control.title=label;control.setAttribute('aria-label',label);if(toggle)control.setAttribute('aria-pressed','false');
+   control.addEventListener('pointerdown',ev=>{rememberSelection();if(ev.pointerType==='mouse')ev.preventDefault()});
+   buttons.push([control,command,toggle]);controls.append(control);
+  }
+  richSurface.addEventListener('focus',()=>{closePanel(colors,chooseColor);closePanel(actions,more);rememberSelection()});
+  richSurface.addEventListener('input',ev=>{if(composing||ev.isComposing){dirty=true;return}saveText();rememberSelection()});
+  richSurface.addEventListener('compositionstart',()=>{composing=true});
+  richSurface.addEventListener('compositionend',()=>{composing=false;saveText();rememberSelection()});
+  richSurface.addEventListener('paste',ev=>{ev.preventDefault();const plain=ev.clipboardData?.getData('text/plain');if(plain){rememberSelection();runCommand('insertText',plain)}});
+  richSurface.addEventListener('drop',ev=>ev.preventDefault());
+  richSurface.addEventListener('dragover',ev=>ev.preventDefault());
+  richSurface.addEventListener('beforeinput',ev=>{if(['insertFromDrop','insertFromPaste','insertFromPasteAsQuotation','insertHTML'].includes(ev.inputType))ev.preventDefault()});
+  document.addEventListener('selectionchange',rememberSelection);
+  dlg.addEventListener('close',()=>document.removeEventListener('selectionchange',rememberSelection),{once:true});
+  editor.append(richSurface,controls);
  }else editor.append(bodyLabel);
  content.append(toolbar,colors,actions,error,editor);if(!checklist)redrawLines();redrawMeta();resizeEditor();
 }
@@ -197,7 +271,7 @@ function openTrashDetail(id){
  if(!entry||Date.now()>=trashExpiresAt(entry)){render();return}
  const note=entry.note;showDialog(tx('Nota en papelera','Note in Trash'));trashDetailId=id;
  content.append(node('h3','',noteName(note)),node('p','',tx('Eliminada: ','Deleted: ')+fmt(entry.deletedAt)),node('p','',tx('Eliminación definitiva: ','Permanent deletion: ')+fmt(trashExpiresAt(entry))));
- const preview=node('div','trash-preview color-'+note.color,noteContent(note)||tx('Nota vacía','Empty note'));
+ const preview=node('div','trash-preview color-'+note.color);if(isRich(note))renderRichDom(preview,note.blocks);else preview.textContent=noteContent(note)||tx('Nota vacía','Empty note');
  const status=statusEl(),actions=node('div','actions');
  actions.append(btn(tx('Restaurar','Restore'),()=>{
   try{if(persist(restoreTrashedNote(data,id))){closeDialog();toast(tx('Nota restaurada.','Note restored.'))}}
@@ -222,7 +296,7 @@ async function sendFile(button,raw,prefix,ext,mime,title,status){
 }
 function openShare(note){
  showDialog(tx('Compartir nota','Share note'));
- content.append(node('p','',tx('Revisá el texto antes de compartir. El archivo JSON conserva color, contenido y fecha.','Review the text before sharing. JSON preserves color, content and dates.')));
+ content.append(node('p','',tx('Revisá el texto antes de compartir. El archivo JSON conserva color, contenido, formato y fecha. El texto compartido no conserva estilos.','Review the text before sharing. JSON preserves color, content, formatting and dates. Shared text does not preserve styles.')));
  const [label,preview]=field(tx('Vista previa de texto','Text preview'),'textarea',textShare(note));preview.readOnly=true;preview.rows=7;
  const status=statusEl(),actions=node('div','actions');
  actions.append(btn(tx('Copiar texto','Copy text'),async()=>{status.textContent=await copyText(preview.value,preview)?tx('Texto copiado.','Text copied.'):tx('Seleccioná el texto y elegí Copiar.','Select the text and choose Copy.')},'primary'));

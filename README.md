@@ -15,7 +15,8 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 - Share a note as plain text (copy/paste, device share sheet when available), TXT or app-specific individual JSON.
 - Import individual Notepad JSON, preserving color, text, dates and status in a fresh independent copy. Import pasted text or several UTF-8 text files at once.
 - Deleted notes go to Trash for 90 days (including archived notes). Restore preserves all note metadata; permanently deleting one or emptying Trash requires confirmation. Expired entries are cleaned on launch/resume and periodically while the app is running, not by a background service when closed. Device time determines expiration.
-- Full versioned JSON backup (v3) includes notes, Trash with original deletion dates and preferences; restoring replaces all local data only after explicit confirmation and discards expired Trash entries. Previous v1/v2 full backups are accepted. Individual text-note JSON remains v1; checklist JSON uses v2. Plain-text exports use [ ] / [x] markers; single-note imports append instead of replacing.
+- Optional rich text: More actions → Rich text on a text note. Bold, italic, underline, strikethrough, bullet/numbered lists and session undo/redo; plain-text clipboard and sharing. Choose Plain text to remove formatting after confirmation. No HTML is imported or rendered from note text.
+- Full versioned JSON backup (v4) includes notes, Trash with original deletion dates and preferences; restoring replaces all local data only after explicit confirmation and discards expired Trash entries. Previous v1/v2/v3 full backups are accepted. Individual text-note JSON remains v1; checklist JSON uses v2 and rich text JSON uses v3. Plain-text exports use [ ] / [x] markers; single-note imports append instead of replacing.
 - Spanish and English interface. The content you write is never translated.
 
 ### Import notes from other Android apps
@@ -69,7 +70,8 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 - Compartir una nota como texto (copiar/pegar, menú de compartir cuando esté disponible), TXT o JSON individual.
 - Importar JSON individual de Notepad, conservando color, texto, fechas y estado como copia independiente. Importar texto pegado o varios archivos UTF-8 a la vez.
 - Las notas eliminadas pasan a la papelera por 90 días, incluso si estaban archivadas. Restaurar conserva todos los metadatos; eliminar definitivamente o vaciar la papelera requiere confirmación. La limpieza se ejecuta al abrir/reanudar y periódicamente mientras la app funciona, no mediante un servicio en segundo plano cuando está cerrada. El reloj del dispositivo determina el vencimiento.
-- Respaldo completo JSON versionado (v3) con notas, papelera con fechas de eliminación originales y preferencias; la restauración reemplaza los datos solo tras confirmación y descarta las entradas vencidas. Se aceptan respaldos completos v1/v2 anteriores. El JSON individual de texto mantiene v1 y el de listas usa v2; ambos agregan copias. La exportación como texto usa marcas [ ] / [x].
+- Formato de texto opcional: Más acciones → Texto enriquecido en una nota de texto. Negrita, cursiva, subrayado, tachado, viñetas/numeración y deshacer/rehacer durante la sesión. Portapapeles y compartir como texto plano. Elegí Texto simple para quitar formato previa confirmación. No se importa ni interpreta HTML del contenido.
+- Respaldo completo JSON versionado (v4) con notas, papelera con fechas de eliminación originales y preferencias; la restauración reemplaza los datos solo tras confirmación y descarta las entradas vencidas. Se aceptan respaldos completos v1/v2/v3 anteriores. El JSON individual de texto mantiene v1, el de listas usa v2 y el enriquecido usa v3; todos agregan copias. La exportación como texto usa marcas [ ] / [x].
 - Interfaz en español e inglés. El contenido que escribís no se traduce.
 
 ### Importar notas desde otras apps Android
