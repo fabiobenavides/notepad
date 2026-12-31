@@ -1,4 +1,4 @@
-import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote} from './model.mjs';
+import {KEY,MAX_BYTES,MAX_TEXT,MAX_TITLE,MAX_NOTES,COLORS,blank,read,write,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,sharedTextToNote,addSharedNote,readRuledEditor,writeRuledEditor} from './model.mjs';
 import {canShareText,copyText,shareText,shareFile,createSharedReceiver,canUseServiceWorker} from './sharing.mjs';
 const $=s=>document.querySelector(s),dlg=$('#dialog'),content=$('#dialog-content');
 const text=(s,value)=>{$(s).textContent=value};
@@ -79,6 +79,7 @@ function openEditor(id){
  const [titleLabel,title]=field(tx('Título (opcional)','Title (optional)'),'text',n.title);title.id='edit-title';title.className='editor-title';title.maxLength=MAX_TITLE;
  const [bodyLabel,body]=field(tx('Contenido','Content'),'textarea',n.body);body.id='edit-body';body.className='editor-body';body.maxLength=MAX_TEXT;body.placeholder=tx('Escribí aquí…','Write here…');
  titleLabel.className='editor-title-field';bodyLabel.className='editor-body-field';
+ let ruled=readRuledEditor(localStorage);
  // Keep accessible field names while dropping the visible label rows.
  title.setAttribute('aria-label',tx('Título (opcional)','Title (optional)'));title.placeholder=tx('Título (opcional)','Title (optional)');titleLabel.firstChild.remove();
  body.setAttribute('aria-label',tx('Contenido','Content'));bodyLabel.firstChild.remove();
@@ -94,6 +95,12 @@ function openEditor(id){
  for(const [control,panel] of [[chooseColor,colors],[more,actions]]){control.setAttribute('aria-controls',panel.id);control.setAttribute('aria-expanded','false')}
  function closePanel(panel,control){panel.hidden=true;control.setAttribute('aria-expanded','false')}
  function togglePanel(panel,control,other,otherControl){const wasHidden=panel.hidden;closePanel(other,otherControl);panel.hidden=!wasHidden;control.setAttribute('aria-expanded',String(wasHidden))}
+ const lineStatus=statusEl();lineStatus.hidden=true;lineStatus.classList.add('error');
+ const lines=btn(tx('Renglones','Ruled lines'),()=>{
+  try{ruled=writeRuledEditor(localStorage,!ruled);redrawLines();lineStatus.hidden=true}
+  catch{lineStatus.hidden=false;lineStatus.textContent=tx('No se pudo guardar la preferencia de renglones.','Could not save the ruled lines preference.')}
+ },'toggle');
+ function redrawLines(){body.classList.toggle('ruled',ruled);lines.setAttribute('aria-pressed',String(ruled))}
  const pin=btn('',()=>applyMeta({pinned:!current().pinned}),'toggle');
  const archive=btn('',()=>{if(applyMeta({archived:!current().archived}))closeDialog()});
  const save=iconButton('check',tx('Guardar y cerrar','Save and close'),()=>{if(saveText())closeDialog()},'primary');
@@ -113,9 +120,9 @@ function openEditor(id){
  title.addEventListener('input',saveText);body.addEventListener('input',saveText);
  for(const field of [title,body])field.addEventListener('focus',()=>{closePanel(colors,chooseColor);closePanel(actions,more)});
  body.addEventListener('blur',()=>{if(dirty)saveText()});
- actions.append(pin,archive,share,del);toolbar.append(back,status,chooseColor,more,save);
+ actions.append(lines,pin,archive,share,del,lineStatus);toolbar.append(back,status,chooseColor,more,save);
  const editor=node('div','editor-writing');editor.append(titleLabel,bodyLabel);
- content.append(toolbar,colors,actions,error,editor);redrawMeta();resizeEditor();
+ content.append(toolbar,colors,actions,error,editor);redrawLines();redrawMeta();resizeEditor();
 }
 function fileName(prefix,ext){return prefix+'-'+new Date().toISOString().slice(0,10)+'-'+crypto.randomUUID()+'.'+ext}
 async function sendFile(button,raw,prefix,ext,mime,title,status){
