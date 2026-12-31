@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,RULED_KEY,readRuledEditor,writeRuledEditor,MAX_NOTES,TRASH_RETENTION_MS,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash} from './model.mjs';
+import {blank,read,write,KEY,MAX_BYTES,MAX_TEXT,newNote,changeNote,visibleNotes,fullExport,noteExport,parseExport,restore,importNote,textToNote,appendNotes,textShare,RULED_KEY,readRuledEditor,writeRuledEditor,MAX_NOTES,TRASH_RETENTION_MS,hasNoteId,trashExpiresAt,purgeExpired,moveToTrash,restoreTrashedNote,deleteTrashedNote,emptyTrash,visibleTrash,MAX_ITEM_TEXT,MAX_CHECKLIST_ITEMS,newChecklist,isChecklist,validateNote,orderedChecklistItems,newChecklistItem,reorderChecklistItems,noteContent,noteDisplayTitle} from './model.mjs';
 const id=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let next=1;const make=()=>id(next++);
 const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)}};
@@ -26,7 +26,7 @@ assert.equal(text1.title,'ColorNote Export');assert.equal(text1.body,'Hola\nMund
 const both=appendNotes(storage,copied,[text1,text2],true,make);assert.equal(both.notes.length,5);assert.deepEqual(both.notes.slice(2),copied.notes);assert.equal(textShare(text1),'ColorNote Export\n\nHola\nMundo');assert.equal(appendNotes(storage,both,[text1],false),false);
 assert.throws(()=>textToNote('   ','',make));assert.throws(()=>textToNote('a\0b','',make));assert.throws(()=>textToNote('a'.repeat(MAX_TEXT+1),'',make));
 assert.throws(()=>parseExport(' '.repeat(MAX_BYTES+1)));assert.throws(()=>parseExport('bad'));assert.throws(()=>appendNotes(storage,both,[text1],true,()=>text1.id));
-for(const mutate of [x=>x.version=3,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
+for(const mutate of [x=>x.version=4,x=>x.app='colornote',x=>x.data.notes[0].color='evil',x=>x.data.notes.push(x.data.notes[0]),x=>x.data.language='invalid',x=>x.data.notes[0].injected=true,x=>x.data.notes[0].updatedAt=-1]){const v=parseExport(full);mutate(v);assert.throws(()=>parseExport(JSON.stringify(v)))}
 const blocked={...storage,setItem(){throw Error('quota')}};const original=read(storage);
 assert.throws(()=>appendNotes(blocked,both,[text1],true,make),/storage/);assert.deepEqual(read(storage),original);
 assert.throws(()=>restore(blocked,parseExport(full),true),/storage/);assert.deepEqual(read(storage),original);
@@ -135,8 +135,8 @@ assert.equal(deleteTrashedNote(bothTrash,b.id,false),false);assert.equal(emptyTr
 assert.equal(deleteTrashedNote(bothTrash,b.id,true).trash.length,1);assert.equal(emptyTrash(bothTrash,true).trash.length,0);assert.equal(bothTrash.trash.length,2);
 assert.throws(()=>deleteTrashedNote(trashed,a.id,true));
 
-// v2 backup stores trash with original deadlines; expired entries never reappear on restore.
-const trashBackup=parseExport(fullExport(bothTrash));assert.equal(trashBackup.version,2);assert.deepEqual(trashBackup.data,bothTrash);
+// Full backup stores trash with original deadlines; expired entries never reappear on restore.
+const trashBackup=parseExport(fullExport(bothTrash));assert.equal(trashBackup.version,3);assert.deepEqual(trashBackup.data,bothTrash);
 const persistedTrash=memory();write(persistedTrash,bothTrash);assert.deepEqual(read(persistedTrash),bothTrash);
 assert.equal(restore(persistedTrash,trashBackup,false,expiry),false);assert.deepEqual(read(persistedTrash),bothTrash);
 assert.deepEqual(restore(persistedTrash,trashBackup,true,expiry-1),bothTrash);
@@ -152,3 +152,37 @@ const uniqueCopy=appendNotes(persistedTrash,trashed,[expected],true,(()=>{let tr
 const capData={...blank(),notes:Array.from({length:MAX_NOTES-1},(_,i)=>newNote({},()=>id(i+20000),100)),trash:[{note:expected,deletedAt:at}]};
 assert.throws(()=>appendNotes(persistedTrash,capData,[a],true,make));assert.throws(()=>addSharedNote(capData,a,true));
 console.log('PASS: v1 migration, trash metadata, 90-day boundary, mixed expiry, confirmed deletion, v2 restore, ID isolation, storage failure and combined limits.');
+
+// Checklists are a separate note type; text notes retain their exact v1 representation.
+const checklist=newChecklist({title:'Compras',color:'mint'},()=>id(200000),1000);
+assert.equal(isChecklist(checklist),true);assert.equal(isChecklist(a),false);assert.equal(checklist.body,'');assert.deepEqual(checklist.items,[]);assert.equal(checklist.completedLast,false);
+const first={...newChecklistItem([],()=>id(200001)),text:'Café'};
+const second={...newChecklistItem([first],(()=>{let count=0;return ()=>count++===0?first.id:id(200002)})()),text:'Café',checked:true};
+const third={...newChecklistItem([first,second],()=>id(200003)),text:'Pan'};
+const clState={...blank(),notes:[checklist,a]};
+const filled=changeNote(clState,checklist.id,{items:[first,second,third],completedLast:true},1001);
+const listNote=filled.notes[0];assert.deepEqual(clState.notes[0].items,[]);assert.equal(listNote.updatedAt,1001);
+assert.deepEqual(orderedChecklistItems(listNote.items,true),[first,third,second]);assert.deepEqual(orderedChecklistItems(listNote.items,false),[first,second,third]);
+assert.equal(noteContent(listNote),'[ ] Café\n[ ] Pan\n[x] Café');assert.equal(textShare(listNote),'Compras\n\n[ ] Café\n[ ] Pan\n[x] Café');
+assert.equal(noteDisplayTitle({...listNote,title:''}),'Café');assert.equal(visibleNotes(filled,{query:'pan'})[0].id,checklist.id);assert.equal(visibleNotes(filled,{query:'cafe'}).length,2);
+const reordered=reorderChecklistItems(listNote.items,third.id,-1,true);assert.deepEqual(reordered,[third,second,first]);assert.deepEqual(listNote.items,[first,second,third]);
+assert.equal(reorderChecklistItems(listNote.items,first.id,-1,true),listNote.items);assert.equal(reorderChecklistItems(listNote.items,third.id,1,true),listNote.items);
+assert.deepEqual(reorderChecklistItems(listNote.items,first.id,1,false),[second,first,third]);assert.throws(()=>reorderChecklistItems(listNote.items,first.id,0));
+const checked=changeNote(filled,listNote.id,{items:listNote.items.map(i=>i.id===first.id?{...i,checked:true}:i)},1002);assert.equal(checked.notes[0].items[0].checked,true);assert.equal(filled.notes[0].items[0].checked,false);
+const removed=changeNote(checked,listNote.id,{items:checked.notes[0].items.filter(i=>i.id!==second.id)},1003);assert.equal(removed.notes[0].items.length,2);
+assert.throws(()=>changeNote(filled,listNote.id,{body:'text'}));assert.throws(()=>changeNote(filled,a.id,{items:[]}));assert.throws(()=>changeNote(filled,listNote.id,{type:'text'}));
+const listBackup=parseExport(noteExport(listNote));assert.equal(listBackup.version,2);assert.deepEqual(listBackup.note,listNote);
+assert.equal(parseExport(noteExport(a)).version,1);assert.deepEqual(parseExport(noteExport(a)).note,a);
+assert.throws(()=>parseExport(JSON.stringify({...listBackup,version:1})));assert.throws(()=>parseExport(JSON.stringify({app:'fabesa-notepad-note',version:2,note:a})));
+const copyStore=memory();write(copyStore,filled);const listCopy=importNote(copyStore,filled,listBackup,true,()=>id(200004));assert.notEqual(listCopy.notes[0].id,listNote.id);assert.deepEqual(listCopy.notes[0].items,listNote.items);assert.deepEqual(listCopy.notes[0].completedLast,true);
+const trashedList=moveToTrash(filled,listNote.id,at);assert.equal(visibleTrash(trashedList,{query:'pan'},at).length,1);assert.deepEqual(restoreTrashedNote(trashedList,listNote.id,at).notes[0],listNote);
+const fullList=parseExport(fullExport(trashedList));assert.equal(fullList.version,3);assert.deepEqual(fullList.data,trashedList);assert.deepEqual(restore(copyStore,fullList,true,at),trashedList);
+assert.equal(restore(copyStore,fullList,true,at+TRASH_RETENTION_MS).trash.length,0);
+// Prior v2 full backups contain ordinary notes and optional trash, and still restore intact.
+const previousV2={app:'fabesa-notepad',version:2,data:bothTrash};assert.deepEqual(restore(copyStore,parseExport(JSON.stringify(previousV2)),true,at),bothTrash);
+assert.throws(()=>parseExport(JSON.stringify({...fullList,version:2})));
+for(const mutate of [n=>n.items.push({...n.items[0]}),n=>n.items[0].id='invalid',n=>n.items[0].checked='true',n=>n.items[0].text='a\nb',n=>n.items[0].text='x'.repeat(MAX_ITEM_TEXT+1),n=>n.items[0].extra=true,n=>n.completedLast='yes',n=>n.body='not empty',n=>delete n.items,n=>n.type='text']){const invalid=JSON.parse(JSON.stringify(listNote));mutate(invalid);assert.throws(()=>validateNote(invalid));}
+const maxItems=Array.from({length:MAX_CHECKLIST_ITEMS},(_,i)=>({id:id(300000+i),text:'',checked:false}));assert.throws(()=>newChecklistItem(maxItems));assert.throws(()=>validateNote({...listNote,items:[...maxItems,first]}));
+const hugeItems=Array.from({length:Math.floor(MAX_TEXT/MAX_ITEM_TEXT)+1},(_,i)=>({id:id(400000+i),text:'a'.repeat(MAX_ITEM_TEXT),checked:false}));assert.throws(()=>validateNote({...listNote,items:hugeItems}),/tooLarge/);
+write(copyStore,filled);const clBlocked={...copyStore,setItem(){throw Error('quota')}};assert.throws(()=>write(clBlocked,checked),/storage/);assert.deepEqual(read(copyStore),filled);
+console.log('PASS: checklist creation, repeated text, completion, ordering, item removal, plain-text/JSON export, v1/v2 compatibility, Trash, validation, limits and storage failure.');

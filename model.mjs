@@ -5,6 +5,7 @@ export function readRuledEditor(storage){try{return storage.getItem(RULED_KEY)==
 export function writeRuledEditor(storage,enabled){if(typeof enabled!=='boolean')throw Error('invalid');try{storage.setItem(RULED_KEY,String(enabled))}catch{throw Error('storage')}return enabled}
 export const TRASH_RETENTION_MS=90*24*60*60*1000;
 export const MAX_BYTES=5*1024*1024,MAX_TEXT=200000,MAX_TITLE=200,MAX_NOTES=3000;
+export const MAX_CHECKLIST_ITEMS=1000,MAX_ITEM_TEXT=1000;
 export const COLORS=['paper','sun','rose','mint','sky','lavender','sand'];
 export const LANGUAGES=['es','en'];
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,27 +15,42 @@ const shape=(v,keys)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.getP
 const str=(v,max)=>{if(typeof v!=='string'||v.length>max)fail()};
 const time=v=>{if(!Number.isSafeInteger(v)||v<0||v>8640000000000000)fail()};
 export function blank(language='es'){return {language,view:'grid',notes:[],trash:[]}}
-export function validateNote(note){
- shape(note,['id','title','body','color','pinned','archived','createdAt','updatedAt']);
+const NOTE_KEYS=['id','title','body','color','pinned','archived','createdAt','updatedAt'];
+export const isChecklist=note=>note?.type==='checklist';
+export function validateChecklistItems(items){
+ if(!Array.isArray(items)||items.length>MAX_CHECKLIST_ITEMS)fail();
+ const ids=new Set();let length=0;
+ for(const item of items){
+  shape(item,['id','text','checked']);
+  if(typeof item.id!=='string'||!uuid.test(item.id)||ids.has(item.id.toLowerCase())||typeof item.checked!=='boolean')fail();
+  str(item.text,MAX_ITEM_TEXT);if(/[\r\n]/.test(item.text))fail();ids.add(item.id.toLowerCase());length+=item.text.length;
+ }
+ if(length>MAX_TEXT)fail('tooLarge');return items;
+}
+export function validateNote(note,allowChecklist=true){
+ const checklist=isChecklist(note);
+ if(checklist&&!allowChecklist)fail();
+ shape(note,checklist?[...NOTE_KEYS,'type','items','completedLast']:NOTE_KEYS);
+ if(checklist){if(note.body!==''||typeof note.completedLast!=='boolean')fail();validateChecklistItems(note.items)}
  if(typeof note.id!=='string'||!uuid.test(note.id))fail();
  str(note.title,MAX_TITLE);str(note.body,MAX_TEXT);
  if(!COLORS.includes(note.color)||typeof note.pinned!=='boolean'||typeof note.archived!=='boolean')fail();
  time(note.createdAt);time(note.updatedAt);if(note.updatedAt<note.createdAt)fail();
  return note;
 }
-function validateNotes(data,legacy=false){
+function validateNotes(data,legacy=false,allowChecklist=true){
  shape(data,legacy?['language','view','notes']:['language','view','notes','trash']);
  if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||(!legacy&&!Array.isArray(data.trash)))fail();
  const trash=legacy?[]:data.trash;
  if(data.notes.length+trash.length>MAX_NOTES)fail();
  const ids=new Set();
- function check(note){validateNote(note);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+ function check(note){validateNote(note,allowChecklist);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
  for(const note of data.notes)check(note);
  for(const entry of trash){shape(entry,['note','deletedAt']);time(entry.deletedAt);if(entry.deletedAt>8640000000000000-TRASH_RETENTION_MS)fail();check(entry.note)}
  return data;
 }
 export function validateState(data){return validateNotes(data)}
-function migrateLegacy(data){validateNotes(data,true);return {...data,trash:[]}}
+function migrateLegacy(data){validateNotes(data,true,false);return {...data,trash:[]}}
 export function read(storage){
  const saved=storage.getItem(KEY);
  if(saved===null)return blank();
@@ -73,8 +89,8 @@ export function emptyTrash(data,confirmed){
 }
 export function visibleTrash(data,{query='',color='all',sort='updated'}={},now=Date.now()){
  const q=normalize(query.trim());
- return data.trash.filter(e=>now<trashExpiresAt(e)&&(color==='all'||e.note.color===color)&&(!q||normalize(e.note.title+'\n'+e.note.body).includes(q)))
- .sort((a,b)=>(sort==='title'?normalize(a.note.title||a.note.body).localeCompare(normalize(b.note.title||b.note.body)):sort==='created'?b.note.createdAt-a.note.createdAt:b.deletedAt-a.deletedAt)||a.note.id.localeCompare(b.note.id));
+ return data.trash.filter(e=>now<trashExpiresAt(e)&&(color==='all'||e.note.color===color)&&(!q||normalize(e.note.title+'\n'+noteContent(e.note)).includes(q)))
+ .sort((a,b)=>(sort==='title'?normalize(noteSortText(a.note)).localeCompare(normalize(noteSortText(b.note))):sort==='created'?b.note.createdAt-a.note.createdAt:b.deletedAt-a.deletedAt)||a.note.id.localeCompare(b.note.id));
 }
 export function write(storage,data){
  validateState(data);const raw=JSON.stringify(data);
@@ -85,26 +101,52 @@ export function write(storage,data){
 export function newNote(fields={},makeId=()=>crypto.randomUUID(),now=Date.now()){
  return validateNote({id:makeId(),title:fields.title??'',body:fields.body??'',color:fields.color??'paper',pinned:false,archived:false,createdAt:now,updatedAt:now});
 }
+export function newChecklist(fields={},makeId=()=>crypto.randomUUID(),now=Date.now()){
+ return validateNote({...newNote({title:fields.title,color:fields.color},makeId,now),type:'checklist',items:[],completedLast:false});
+}
+export function orderedChecklistItems(items,completedLast=false){
+ return completedLast?[...items.filter(i=>!i.checked),...items.filter(i=>i.checked)]:items;
+}
+export function newChecklistItem(items,makeId=()=>crypto.randomUUID()){
+ if(items.length>=MAX_CHECKLIST_ITEMS)fail('tooLarge');
+ return {id:makeUnique(new Set(items.map(i=>i.id.toLowerCase())),makeId),text:'',checked:false};
+}
+export function reorderChecklistItems(items,id,direction,completedLast=false){
+ if(direction!==-1&&direction!==1)fail();
+ const visible=orderedChecklistItems(items,completedLast),index=visible.findIndex(i=>i.id===id);
+ if(index<0)fail();const next=visible[index+direction];
+ if(!next||(completedLast&&next.checked!==visible[index].checked))return items;
+ const a=items.findIndex(i=>i.id===id),b=items.findIndex(i=>i.id===next.id),copy=[...items];
+ [copy[a],copy[b]]=[copy[b],copy[a]];return copy;
+}
+export function noteContent(note){
+ return isChecklist(note)?orderedChecklistItems(note.items,note.completedLast).map(i=>(i.checked?'[x] ':'[ ] ')+i.text).join('\n'):note.body;
+}
+export function noteDisplayTitle(note){
+ return note.title.trim()||(isChecklist(note)?note.items.find(i=>i.text.trim())?.text.trim().slice(0,80):note.body.trim().split(/\r?\n/)[0].slice(0,80))||'';
+}
+const noteSortText=n=>n.title||(isChecklist(n)?noteDisplayTitle(n):n.body);
 export function changeNote(data,id,changes,now=Date.now()){
- if(!data.notes.some(x=>x.id===id))fail();
- if(Object.keys(changes).some(k=>!['title','body','color','pinned','archived'].includes(k)))fail();
+ const note=data.notes.find(x=>x.id===id);if(!note)fail();
+ const allowed=isChecklist(note)?['title','color','pinned','archived','items','completedLast']:['title','body','color','pinned','archived'];
+ if(Object.keys(changes).some(k=>!allowed.includes(k)))fail();
  return {...data,notes:data.notes.map(n=>n.id===id?validateNote({...n,...changes,updatedAt:Math.max(now,n.updatedAt)}):n)};
 }
 export const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 export function visibleNotes(data,{query='',color='all',archive=false,sort='updated'}={}){
  const q=normalize(query.trim());
- return data.notes.filter(n=>n.archived===archive&&(color==='all'||n.color===color)&&(!q||normalize(n.title+'\n'+n.body).includes(q)))
- .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(a.title||a.body).localeCompare(normalize(b.title||b.body)):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
+ return data.notes.filter(n=>n.archived===archive&&(color==='all'||n.color===color)&&(!q||normalize(n.title+'\n'+noteContent(n)).includes(q)))
+ .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(noteSortText(a)).localeCompare(normalize(noteSortText(b))):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
 }
 const FULL='fabesa-notepad',SINGLE='fabesa-notepad-note';
-export function fullExport(data){return encode({app:FULL,version:2,data:validateState(data)})}
-export function noteExport(note){return encode({app:SINGLE,version:1,note:validateNote(note)})}
+export function fullExport(data){return encode({app:FULL,version:3,data:validateState(data)})}
+export function noteExport(note){return encode({app:SINGLE,version:isChecklist(note)?2:1,note:validateNote(note)})}
 function encode(value){const raw=JSON.stringify(value,null,2);if(bytes(raw)>MAX_BYTES)fail('tooLarge');return raw}
 export function parseExport(raw){
  if(typeof raw!=='string'||bytes(raw)>MAX_BYTES)fail('tooLarge');
  let v;try{v=JSON.parse(raw)}catch{fail()}
- if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true);else if(v.version===2)validateState(v.data);else fail()}
- else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version!==1)fail();validateNote(v.note)}
+ if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false);else if(v.version===2)validateNotes(v.data,false,false);else if(v.version===3)validateState(v.data);else fail()}
+ else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note);else fail()}
  else fail();
  return v;
 }
@@ -138,7 +180,7 @@ export function textToNote(text,filename='',makeId=()=>crypto.randomUUID(),now=D
  const title=filename.replace(/\.[tT][xX][tT]$/,'').trim().slice(0,MAX_TITLE);
  return newNote({title,body:text},makeId,now);
 }
-export function textShare(note){validateNote(note);return [note.title,note.body].filter(Boolean).join('\n\n')}
+export function textShare(note){validateNote(note);return [note.title,noteContent(note)].filter(Boolean).join('\n\n')}
 
 // Android share deliveries use a stable UUID. A repeated delivery after saving
 // but before native acknowledgement must never create a second copy.

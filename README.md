@@ -10,11 +10,12 @@ A small, bilingual, local-first text notepad. Built with HTML, CSS and vanilla J
 
 - Create, edit and automatically save plain-text notes with an optional title in a full-screen editor. A compact icon toolbar keeps the writing area clear; color and additional actions open only when needed.
 - Optional ruled writing area: open More actions → Ruled lines in any note. The setting is off by default and remembered on this device, separate from the versioned backup; note content is unchanged.
+- Create checklists with **New checklist**. Add, edit, mark/unmark, remove and reorder items; changes save automatically. See completed/total progress and optionally group completed items at the bottom. When grouped, manual reordering is within each group; turning grouping off restores the manual order. Each item has its own ID; repeated and empty item text is allowed (up to 1,000 items, 1,000 characters per item and 200,000 total item characters).
 - Color-coded notes, search by title or content, pin important notes, sort by title/creation/edit date, choose list or grid, archive/unarchive and explicitly delete.
 - Share a note as plain text (copy/paste, device share sheet when available), TXT or app-specific individual JSON.
 - Import individual Notepad JSON, preserving color, text, dates and status in a fresh independent copy. Import pasted text or several UTF-8 text files at once.
 - Deleted notes go to Trash for 90 days (including archived notes). Restore preserves all note metadata; permanently deleting one or emptying Trash requires confirmation. Expired entries are cleaned on launch/resume and periodically while the app is running, not by a background service when closed. Device time determines expiration.
-- Full versioned JSON backup (v2) includes notes, Trash with original deletion dates and preferences; restoring replaces all local data only after explicit confirmation and discards expired Trash entries. Previous v1 full backups are accepted. Individual note JSON remains v1; single-note imports append instead of replacing.
+- Full versioned JSON backup (v3) includes notes, Trash with original deletion dates and preferences; restoring replaces all local data only after explicit confirmation and discards expired Trash entries. Previous v1/v2 full backups are accepted. Individual text-note JSON remains v1; checklist JSON uses v2. Plain-text exports use [ ] / [x] markers; single-note imports append instead of replacing.
 - Spanish and English interface. The content you write is never translated.
 
 ### Import notes from other Android apps
@@ -63,11 +64,12 @@ Bloc de notas de texto pequeño, bilingüe y local. HTML, CSS y JavaScript puro,
 
 - Crear, editar y guardar automáticamente notas de texto con título opcional en un editor de pantalla completa. La barra de íconos compacta maximiza el espacio de escritura; la paleta de colores y las demás acciones aparecen solo al solicitarlas.
 - Área de escritura con renglones opcionales: abrir Más acciones → Renglones en cualquier nota. Desactivada por defecto; se recuerda en este dispositivo por separado del respaldo versionado, sin modificar el contenido.
+- Crear listas con **Nueva lista**. Agregar, editar, marcar/desmarcar, eliminar y reordenar elementos con guardado automático. Ver el progreso y agrupar opcionalmente los completados al final. Mientras se agrupan, el orden manual es dentro de cada grupo; al desactivar se conserva el orden manual. Cada elemento tiene su ID; se permiten textos repetidos y vacíos (hasta 1.000 elementos, 1.000 caracteres por elemento y 200.000 caracteres en total).
 - Colores, búsqueda por título o contenido, fijar notas importantes, ordenar por título/creación/edición, vista de lista o cuadrícula, archivar/desarchivar y eliminar con confirmación.
 - Compartir una nota como texto (copiar/pegar, menú de compartir cuando esté disponible), TXT o JSON individual.
 - Importar JSON individual de Notepad, conservando color, texto, fechas y estado como copia independiente. Importar texto pegado o varios archivos UTF-8 a la vez.
 - Las notas eliminadas pasan a la papelera por 90 días, incluso si estaban archivadas. Restaurar conserva todos los metadatos; eliminar definitivamente o vaciar la papelera requiere confirmación. La limpieza se ejecuta al abrir/reanudar y periódicamente mientras la app funciona, no mediante un servicio en segundo plano cuando está cerrada. El reloj del dispositivo determina el vencimiento.
-- Respaldo completo JSON versionado (v2) con notas, papelera con fechas de eliminación originales y preferencias; la restauración reemplaza los datos solo tras confirmación y descarta las entradas vencidas. Se aceptan respaldos completos v1 anteriores. El JSON individual mantiene v1 y agrega copias.
+- Respaldo completo JSON versionado (v3) con notas, papelera con fechas de eliminación originales y preferencias; la restauración reemplaza los datos solo tras confirmación y descarta las entradas vencidas. Se aceptan respaldos completos v1/v2 anteriores. El JSON individual de texto mantiene v1 y el de listas usa v2; ambos agregan copias. La exportación como texto usa marcas [ ] / [x].
 - Interfaz en español e inglés. El contenido que escribís no se traduce.
 
 ### Importar notas desde otras apps Android
