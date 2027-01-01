@@ -33,6 +33,8 @@ export function resolveTheme(theme,systemDark){
 }
 export const TRASH_RETENTION_MS=90*24*60*60*1000;
 export const MAX_BYTES=5*1024*1024,MAX_TEXT=200000,MAX_TITLE=200,MAX_NOTES=3000;
+export const MAX_PHOTOS_PER_NOTE=12,MAX_PHOTO_BYTES=2*1024*1024,MAX_PHOTO_TOTAL=40*1024*1024;
+export const PHOTO_TYPES=Object.freeze(['image/jpeg','image/png','image/webp']);
 export const MAX_CHECKLIST_ITEMS=1000,MAX_ITEM_TEXT=1000;
 export const MAX_RICH_BLOCKS=20000,MAX_RICH_RUNS=50000;
 export const RICH_MARKS=Object.freeze({bold:1,italic:2,underline:4,strike:8});
@@ -84,11 +86,26 @@ export function validateChecklistItems(items){
  }
  if(length>MAX_TEXT)fail('tooLarge');return items;
 }
-export function validateNote(note,allowChecklist=true,allowRich=true,allowReminder=true){
+export function validatePhotos(photos){
+ if(!Array.isArray(photos)||photos.length<1||photos.length>MAX_PHOTOS_PER_NOTE)fail();
+ const ids=new Set();
+ for(const photo of photos){
+  shape(photo,['id','mime','size']);
+  if(typeof photo.id!=='string'||!uuid.test(photo.id)||ids.has(photo.id.toLowerCase())||!PHOTO_TYPES.includes(photo.mime)||!Number.isSafeInteger(photo.size)||photo.size<1||photo.size>MAX_PHOTO_BYTES)fail();
+  ids.add(photo.id.toLowerCase());
+ }
+ return photos;
+}
+export const notePhotos=note=>note?.photos??[];
+export const allPhotos=data=>[...data.notes,...data.trash.map(e=>e.note)].flatMap(notePhotos);
+export function withoutPhotos(note){const {photos,...rest}=note;return rest}
+export function stateWithoutPhotos(data){return {...data,notes:data.notes.map(withoutPhotos),trash:data.trash.map(e=>({...e,note:withoutPhotos(e.note)}))}}
+export function validateNote(note,allowChecklist=true,allowRich=true,allowReminder=true,allowPhotos=true){
  const checklist=isChecklist(note),rich=isRich(note);
  if((checklist&&!allowChecklist)||(rich&&!allowRich))fail();
  const keys=checklist?[...NOTE_KEYS,'type','items','completedLast']:rich?[...NOTE_KEYS,'type','blocks']:[...NOTE_KEYS];
  if(Object.hasOwn(note??{},'reminderAt')){if(!allowReminder)fail();time(note.reminderAt);if(note.reminderAt===0)fail();keys.push('reminderAt')}
+ if(Object.hasOwn(note??{},'photos')){if(!allowPhotos)fail();validatePhotos(note.photos);keys.push('photos')}
  shape(note,keys);
  if(rich){if(note.body!=='')fail();validateRichBlocks(note.blocks)}
  if(checklist){if(note.body!==''||typeof note.completedLast!=='boolean')fail();validateChecklistItems(note.items)}
@@ -98,19 +115,22 @@ export function validateNote(note,allowChecklist=true,allowRich=true,allowRemind
  time(note.createdAt);time(note.updatedAt);if(note.updatedAt<note.createdAt)fail();
  return note;
 }
-function validateNotes(data,legacy=false,allowChecklist=true,allowRich=true,allowReminder=true){
+function validateNotes(data,legacy=false,allowChecklist=true,allowRich=true,allowReminder=true,allowPhotos=true){
  shape(data,legacy?['language','view','notes']:['language','view','notes','trash']);
  if(!LANGUAGES.includes(data.language)||!['grid','list'].includes(data.view)||!Array.isArray(data.notes)||(!legacy&&!Array.isArray(data.trash)))fail();
  const trash=legacy?[]:data.trash;
  if(data.notes.length+trash.length>MAX_NOTES)fail();
- const ids=new Set();
- function check(note){validateNote(note,allowChecklist,allowRich,allowReminder);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase())}
+ const ids=new Set(),photoIds=new Set();let photoBytes=0;
+ function check(note){
+  validateNote(note,allowChecklist,allowRich,allowReminder,allowPhotos);if(ids.has(note.id.toLowerCase()))fail();ids.add(note.id.toLowerCase());
+  for(const photo of notePhotos(note)){const id=photo.id.toLowerCase();if(photoIds.has(id))fail();photoIds.add(id);photoBytes+=photo.size;if(photoBytes>MAX_PHOTO_TOTAL)fail('tooLarge')}
+ }
  for(const note of data.notes)check(note);
  for(const entry of trash){shape(entry,['note','deletedAt']);time(entry.deletedAt);if(entry.deletedAt>8640000000000000-TRASH_RETENTION_MS)fail();check(entry.note)}
  return data;
 }
 export function validateState(data){return validateNotes(data)}
-function migrateLegacy(data){validateNotes(data,true,false,false,false);return {...data,trash:[]}}
+function migrateLegacy(data){validateNotes(data,true,false,false,false,false);return {...data,trash:[]}}
 export function read(storage){
  const saved=storage.getItem(KEY);
  if(saved===null)return blank();
@@ -194,11 +214,12 @@ const noteSortText=n=>n.title||(isChecklist(n)?noteDisplayTitle(n):noteContent(n
 export function changeNote(data,id,changes,now=Date.now()){
  const note=data.notes.find(x=>x.id===id);if(!note)fail();
  const allowed=isChecklist(note)?['title','color','pinned','archived','items','completedLast']:isRich(note)?['title','blocks','color','pinned','archived']:['title','body','color','pinned','archived'];
- allowed.push('reminderAt');
+ allowed.push('reminderAt','photos');
  if(Object.keys(changes).some(k=>!allowed.includes(k)))fail();
  const updated={...note,...changes,updatedAt:Math.max(now,note.updatedAt)};
  if(Object.hasOwn(changes,'reminderAt')&&changes.reminderAt===null)delete updated.reminderAt;
- return {...data,notes:data.notes.map(n=>n.id===id?validateNote(updated):n)};
+ if(changes.photos===null||Array.isArray(changes.photos)&&!changes.photos.length)delete updated.photos;
+ return validateState({...data,notes:data.notes.map(n=>n.id===id?validateNote(updated):n)});
 }
 export function convertNoteFormat(data,id,rich,now=Date.now()){
  validateState(data);time(now);if(typeof rich!=='boolean')fail();
@@ -216,14 +237,14 @@ export function visibleNotes(data,{query='',color='all',archive=false,sort='upda
  .sort((a,b)=>Number(b.pinned)-Number(a.pinned)||(sort==='title'?normalize(noteSortText(a)).localeCompare(normalize(noteSortText(b))):sort==='created'?b.createdAt-a.createdAt:b.updatedAt-a.updatedAt)||a.id.localeCompare(b.id));
 }
 const FULL='fabesa-notepad',SINGLE='fabesa-notepad-note';
-export function fullExport(data){validateState(data);return encode({app:FULL,version:[...data.notes,...data.trash.map(e=>e.note)].some(n=>Object.hasOwn(n,'reminderAt'))?5:4,data})}
-export function noteExport(note){return encode({app:SINGLE,version:Object.hasOwn(note,'reminderAt')?4:isRich(note)?3:isChecklist(note)?2:1,note:validateNote(note)})}
+export function fullExport(data){validateState(data);if(allPhotos(data).length)fail('photosRequired');return encode({app:FULL,version:[...data.notes,...data.trash.map(e=>e.note)].some(n=>Object.hasOwn(n,'reminderAt'))?5:4,data})}
+export function noteExport(note){if(notePhotos(note).length)fail('photosRequired');return encode({app:SINGLE,version:Object.hasOwn(note,'reminderAt')?4:isRich(note)?3:isChecklist(note)?2:1,note:validateNote(note)})}
 function encode(value){const raw=JSON.stringify(value,null,2);if(bytes(raw)>MAX_BYTES)fail('tooLarge');return raw}
 export function parseExport(raw){
  if(typeof raw!=='string'||bytes(raw)>MAX_BYTES)fail('tooLarge');
  let v;try{v=JSON.parse(raw)}catch{fail()}
- if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false,false,false);else if(v.version===2)validateNotes(v.data,false,false,false,false);else if(v.version===3)validateNotes(v.data,false,true,false,false);else if(v.version===4)validateNotes(v.data,false,true,true,false);else if(v.version===5)validateState(v.data);else fail()}
- else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false,false,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note,true,false,false);else if(v.version===3&&isRich(v.note))validateNote(v.note,true,true,false);else if(v.version===4&&Object.hasOwn(v.note??{},'reminderAt'))validateNote(v.note);else fail()}
+ if(v?.app===FULL){shape(v,['app','version','data']);if(v.version===1)validateNotes(v.data,true,false,false,false,false);else if(v.version===2)validateNotes(v.data,false,false,false,false,false);else if(v.version===3)validateNotes(v.data,false,true,false,false,false);else if(v.version===4)validateNotes(v.data,false,true,true,false,false);else if(v.version===5)validateNotes(v.data,false,true,true,true,false);else fail()}
+ else if(v?.app===SINGLE){shape(v,['app','version','note']);if(v.version===1)validateNote(v.note,false,false,false,false);else if(v.version===2&&isChecklist(v.note))validateNote(v.note,true,false,false,false);else if(v.version===3&&isRich(v.note))validateNote(v.note,true,true,false,false);else if(v.version===4&&Object.hasOwn(v.note??{},'reminderAt'))validateNote(v.note,true,true,true,false);else fail()}
  else fail();
  return v;
 }

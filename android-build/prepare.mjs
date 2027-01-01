@@ -12,7 +12,7 @@ const android = join(here, 'android');
 const nativePublic = join(android, 'app', 'src', 'main', 'assets', 'public');
 const apk = join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 // Only runtime files are copied, never the entire checkout or local data.
-const assets = ['index.html','app.mjs','model.mjs','rich.mjs','reminders.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
+const assets = ['index.html','app.mjs','model.mjs','attachments.mjs','rich.mjs','reminders.mjs','sharing.mjs','sw.js','style.css','manifest.webmanifest','apple-touch-icon.png','icon-192.png','icon-512.png','maskable-512.png'];
 
 function run(command, args, cwd=here) {
   const result = spawnSync(command, args, { cwd, stdio: 'inherit' });
@@ -75,6 +75,11 @@ function shareTarget() {
   if (!manifest.includes('android:name=".NoteReminderReceiver"')) {
     assert.match(manifest, /<\/application>/);
     manifest = manifest.replace('</application>', receiver + '\n    </application>');
+  }
+  const cameraQuery = '<intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>';
+  if (!manifest.includes('android.media.action.IMAGE_CAPTURE')) {
+    if (manifest.includes('</queries>')) manifest = manifest.replace('</queries>', cameraQuery + '\n    </queries>');
+    else manifest = manifest.replace('</manifest>', '    <queries>' + cameraQuery + '</queries>\n</manifest>');
   }
   for (const permission of ['android.permission.POST_NOTIFICATIONS','android.permission.RECEIVE_BOOT_COMPLETED']) {
     if (!manifest.includes('android:name="' + permission + '"')) manifest=manifest.replace('</manifest>', '    <uses-permission android:name="' + permission + '" />\n</manifest>');

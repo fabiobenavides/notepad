@@ -28,6 +28,7 @@ jobs:
         run: |
           for file in *.mjs sw.js; do node --check "$file"; done
           node check.mjs
+          node attachments.test.mjs
           node android-build/versioning.test.mjs
       - name: Install pinned Android build dependencies
         working-directory: android-build
